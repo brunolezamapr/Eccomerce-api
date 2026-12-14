@@ -1,42 +1,97 @@
-
-from store.modelos import OrdenCompra
-from sqlmodel import Session,select,func 
+from sqlmodel import Session, select, func
 from store.modelos import (
-    OrdenCompra,Cliente,ItemOrden,OrdenCompraDB,ClienteDB,ItemOrdenDB
+    OrdenCompra,
+    Cliente,
+    ItemOrden,
+    OrdenCompraDB,
+    ClienteDB,
+    ItemOrdenDB,
+    ProductoCreate,
+    ProductoDB,
 )
+from store.estados import GestorEstadoOrden
 
 
 class GestorOrdenes:
-    def __init__(self,session:Session):
+    def __init__(self, session: Session):
         self.session = session
 
+    def _convertir_a_pydantic(self, orden_db: OrdenCompraDB) -> OrdenCompra:
+        cliente = Cliente(
+            id_cliente=orden_db.cliente.codigo_cliente,
+            nombre=orden_db.cliente.nombre,
+            email=orden_db.cliente.email,
+        )
 
-    def _convertir_a_pydantic(self,orden_db: OrdenCompraDB) -> OrdenCompra:
-        cliente = Cliente(id_cliente=orden_db.cliente.codigo_cliente,
-                           nombre=orden_db.cliente.nombre,email=orden_db.cliente.email)
-        
         items = [
             ItemOrden(
                 sku=item.sku,
                 precio_unitario=item.precio_unitario,
-                cantidad=item.cantidad
+                cantidad=item.cantidad,
             )
             for item in orden_db.items
         ]
-        
+
         return OrdenCompra(
             folio=orden_db.folio,
             cliente=cliente,
             items=items,
             descuento_pct=orden_db.descuento_pct or 0.0,
             fecha_creacion=orden_db.fecha_creacion,
+            estado=orden_db.estado,
         )
-            
-            
-        
+
+    def registrar_producto(self, datos: ProductoCreate) -> ProductoDB:
+        stmt = select(ProductoDB).where(ProductoDB.sku == datos.sku)
+        existente = self.session.exec(stmt).first()
+
+        if existente is not None:
+            raise ValueError(f"El producto con SKU '{datos.sku}' ya está registrado.")
+
+        producto_db = ProductoDB(
+            sku=datos.sku,
+            nombre=datos.nombre,
+            precio_unitario=datos.precio_unitario,
+            stock_disponible=datos.stock_disponible,
+        )
+        self.session.add(producto_db)
+        self.session.commit()
+        self.session.refresh(producto_db)
+        return producto_db
+
+    def listar_productos(self) -> list[ProductoDB]:
+        stmt = select(ProductoDB)
+        return list(self.session.exec(stmt).all())
+
+    def cambiar_estado_orden(self, folio: str, nuevo_estado: str) -> OrdenCompra | None:
+        stmt = select(OrdenCompraDB).where(
+            OrdenCompraDB.folio == folio.strip().upper()
+        )
+        orden_db = self.session.exec(stmt).first()
+        if not orden_db:
+            return None
+
+        # Validar transición mediante la máquina de estados POO
+        GestorEstadoOrden.validar_transicion(orden_db.estado, nuevo_estado)
+
+        # Devolver stock al inventario si la orden se cancela
+        if nuevo_estado == "CANCELADA":
+            for item in orden_db.items:
+                producto_db = self.session.exec(
+                    select(ProductoDB).where(ProductoDB.sku == item.sku)
+                ).first()
+                if producto_db:
+                    producto_db.stock_disponible += item.cantidad
+                    self.session.add(producto_db)
+
+        orden_db.estado = nuevo_estado
+        self.session.add(orden_db)
+        self.session.commit()
+        self.session.refresh(orden_db)
+        return self._convertir_a_pydantic(orden_db)
 
     def agregar_orden(self, orden: OrdenCompra) -> OrdenCompra:
-        """Valida duplicados por folio, persiste cliente, orden e ítems y retorna el modelo Pydantic."""
+        """Valida folio, cliente y stock disponible; persiste orden e ítems."""
         folio_existente = self.session.exec(
             select(OrdenCompraDB).where(OrdenCompraDB.folio == orden.folio)
         ).first()
@@ -57,6 +112,22 @@ class GestorOrdenes:
             )
             self.session.add(cliente_db)
             self.session.flush()
+
+        # Validar y descontar stock para TODOS los ítems de la orden
+        for item in orden.items:
+            producto_db = self.session.exec(
+                select(ProductoDB).where(ProductoDB.sku == item.sku)
+            ).first()
+
+            if not producto_db:
+                raise ValueError(f"El producto '{item.sku}' no existe en el catálogo.")
+            if producto_db.stock_disponible < item.cantidad:
+                raise ValueError(
+                    f"Stock insuficiente para '{item.sku}' (disponible: {producto_db.stock_disponible})."
+                )
+
+            producto_db.stock_disponible -= item.cantidad
+            self.session.add(producto_db)
 
         items_db = [
             ItemOrdenDB(
@@ -81,19 +152,20 @@ class GestorOrdenes:
         self.session.commit()
         self.session.refresh(orden_db)
         return self._convertir_a_pydantic(orden_db)
-            
 
-    def obtener_por_folio(self,folio: str) -> OrdenCompra | None:
-        stmt = select(OrdenCompraDB).where(OrdenCompraDB.folio == folio.strip().upper()) 
+    def obtener_por_folio(self, folio: str) -> OrdenCompra | None:
+        stmt = select(OrdenCompraDB).where(
+            OrdenCompraDB.folio == folio.strip().upper()
+        )
         orden_db = self.session.exec(stmt).first()
         if orden_db:
             return self._convertir_a_pydantic(orden_db)
-        
         return None
-    
 
-    def eliminar_por_folio(self,folio:str) -> bool:
-        stmt = select(OrdenCompraDB).where(OrdenCompraDB.folio == folio.strip().upper())
+    def eliminar_por_folio(self, folio: str) -> bool:
+        stmt = select(OrdenCompraDB).where(
+            OrdenCompraDB.folio == folio.strip().upper()
+        )
         orden_db = self.session.exec(stmt).first()
         if not orden_db:
             return False
@@ -101,14 +173,18 @@ class GestorOrdenes:
         self.session.commit()
         return True
 
-    def filtrar_ordenes(self,id_cliente:str | None = None,
-                        monto_minimo: float | None = None,
-                        skip: int = 0,
-                        limit: int = 100) -> list[OrdenCompra]:
+    def filtrar_ordenes(
+        self,
+        id_cliente: str | None = None,
+        monto_minimo: float | None = None,
+        skip: int = 0,
+        limit: int = 100,
+    ) -> list[OrdenCompra]:
         stmt = select(OrdenCompraDB)
         if id_cliente:
             stmt = stmt.join(ClienteDB).where(
-                ClienteDB.codigo_cliente == id_cliente.strip().upper())
+                ClienteDB.codigo_cliente == id_cliente.strip().upper()
+            )
 
         if monto_minimo is not None:
             stmt = stmt.where(OrdenCompraDB.total_pagar >= monto_minimo)
@@ -116,15 +192,17 @@ class GestorOrdenes:
         stmt = stmt.offset(skip).limit(limit)
         resultados = self.session.exec(stmt).all()
         return [self._convertir_a_pydantic(orden) for orden in resultados]
-        
-        
+
     @property
     def total_ordenes_validas(self):
         return self.session.exec(select(func.count(OrdenCompraDB.id))).one()
-    
+
     @property
     def ingresos_totales(self) -> float:
-        return self.session.exec(select(func.sum(OrdenCompraDB.total_pagar))).one() or 0.0
+        return (
+            self.session.exec(select(func.sum(OrdenCompraDB.total_pagar))).one()
+            or 0.0
+        )
 
     def __len__(self) -> int:
         return self.total_ordenes_validas

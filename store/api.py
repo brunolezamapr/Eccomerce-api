@@ -8,9 +8,10 @@ from sqlmodel import Session
 
 from store.database import crear_tablas, get_session
 from store.middleware import medir_tiempo_respuesta
-from store.modelos import OrdenCompra
+from store.modelos import OrdenCompra,  ProductoCreate, ProductoRead, OrdenEstadoPatch
 from store.procesador import GestorOrdenes
 from store.seguridad import verificar_api_key
+
 
 
 @asynccontextmanager
@@ -31,6 +32,28 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.middleware("http")(medir_tiempo_respuesta)
+
+@app.post("/productos",status_code=status.HTTP_201_CREATED,response_model=ProductoRead)
+def registrar_producto(producto:ProductoCreate,gestor:GestorOrdenes = Depends(get_gestor)):
+    try: 
+        return gestor.registrar_producto(producto)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail=str(e))
+
+
+@app.get("/productos",response_model=list[ProductoRead])
+def listar_productos(gestor:GestorOrdenes = Depends(get_gestor)):
+    return gestor.listar_productos()
+
+@app.patch("/ordenes/{folio}/estado",response_model=OrdenCompra)
+def actualizar_orden(folio:str,body: OrdenEstadoPatch,gestor:GestorOrdenes = Depends(get_gestor)):
+    try:
+        orden = gestor.cambiar_estado_orden(folio,body.nuevo_estado)
+        if not orden:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=f"Folio '{folio}' no encontrado")
+        return orden
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail=str(e))
 
 
 @app.get("/ordenes", response_model=list[OrdenCompra])
