@@ -1,5 +1,5 @@
 from datetime import datetime,timezone
-from typing import Optional
+from typing import Optional,Literal
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -46,7 +46,7 @@ class OrdenCompra(BaseModel):
     items: list[ItemOrden] = Field(min_length=1)
     descuento_pct: float = Field(default=0.0, ge=0.0, le=50.0)
     fecha_creacion: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
+    estado: str = "PENDIENTE"
     @model_validator(mode="after")
     def validar_descuento_minimo(self) -> "OrdenCompra":
         subtotal_bruto = sum(item.subtotal for item in self.items)
@@ -63,6 +63,23 @@ class OrdenCompra(BaseModel):
         subtotal_bruto = sum(item.subtotal for item in self.items)
         return round(subtotal_bruto * (1 - self.descuento_pct / 100), 2)
 
+class ProductoCreate(BaseModel):
+    sku: str = Field(min_length=3)
+    nombre: str = Field(min_length=2)
+    precio_unitario: float = Field(gt=0.0)
+    stock_disponible: int = Field(ge=0)
+
+    @field_validator("sku")
+    @classmethod
+    def sku_normalizado(cls,value:str) -> str:
+        return value.strip().upper()
+
+class ProductoRead(ProductoCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+
+class OrdenEstadoPatch(BaseModel):
+    nuevo_estado: Literal["PENDIENTE","PAGADA","ENVIADA","ENTREGADA","CANCELADA"]
 
 class ClienteDB(SQLModel, table=True):
     id: int | None = SQLField(default=None, primary_key=True)
@@ -83,6 +100,7 @@ class OrdenCompraDB(SQLModel, table=True):
     items: list["ItemOrdenDB"] = Relationship(
         back_populates="orden", cascade_delete=True
     )
+    estado: str = SQLField(default="PENDIENTE",index=True)
 
 
 class ItemOrdenDB(SQLModel, table=True):
@@ -93,3 +111,14 @@ class ItemOrdenDB(SQLModel, table=True):
     subtotal: float
     orden_id: int = SQLField(foreign_key="ordencompradb.id")
     orden: Optional["OrdenCompraDB"] = Relationship(back_populates="items")
+
+
+class ProductoDB(SQLModel,table=True):
+
+    id: int  = SQLField(default=None,primary_key=True)
+    sku: str  = SQLField(unique=True,index=True)
+    nombre: str  
+    precio_unitario: float
+    stock_disponible: int 
+
+
