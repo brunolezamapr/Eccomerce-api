@@ -1,5 +1,5 @@
 from datetime import datetime,timezone
-from typing import Optional,Literal
+from typing import Optional,Literal,Annotated
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -19,6 +19,34 @@ class Cliente(BaseModel):
     nombre: str = Field(min_length=2, max_length=60)
     email: EmailStr
 
+class PagoTarjeta(BaseModel):
+    metodo: Literal["tarjeta"] = "tarjeta"
+    ultimos_4_digitos: str = Field(pattern=r"^\d{4}$")
+    autorizacion_banco: str = Field(min_length=4)
+
+class PagoTransferencia(BaseModel):
+    metodo: Literal["transferencia"] = "transferencia"
+    clave_rastreo: str = Field(min_length=8)
+    banco_origen: str = Field(min_length=2)
+
+class PagoEfectivo(BaseModel):
+    metodo: Literal["efectivo"] = "efectivo"
+    sucursal_cobro: str = Field(min_length=3)
+
+class PagoRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    folio_orden: str
+    idempotency_key: str
+    metodo: str
+    monto_cobrado: float
+    referencia: str
+    fecha_pago: datetime
+
+MetodoPago = Annotated[
+    PagoTarjeta | PagoTransferencia | PagoEfectivo,
+    Field(discriminator="metodo")
+]
 
 class ItemOrden(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -78,6 +106,8 @@ class ProductoRead(ProductoCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
 
+
+
 class OrdenEstadoPatch(BaseModel):
     nuevo_estado: Literal["PENDIENTE","PAGADA","ENVIADA","ENTREGADA","CANCELADA"]
 
@@ -120,5 +150,17 @@ class ProductoDB(SQLModel,table=True):
     nombre: str  
     precio_unitario: float
     stock_disponible: int 
+
+
+class PagoDB(SQLModel,table=True):
+
+    id: int | None = SQLField(default=None,primary_key=True)
+    idempotency_key: str = SQLField(unique=True,index=True)
+    folio_orden: str = SQLField(index=True)
+    orden_id: int = SQLField(foreign_key="ordencompradb.id")
+    metodo: str
+    monto_cobrado: float
+    referencia: str
+    fecha_pago: datetime = SQLField(default_factory=lambda: datetime.now(timezone.utc))
 
 
