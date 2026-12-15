@@ -1,6 +1,6 @@
 """
-tests/test_api.py - Suite de pruebas de integración para la API E-commerce v4.0
-(SQLModel + SQLite + Control de Inventario + Máquina de Estados).
+tests/test_api.py - Suite de pruebas de integración para la API E-commerce v5.0
+(SQLModel + SQLite + Control de Inventario + Máquina de Estados + Pagos Idempotentes).
 """
 
 import pytest
@@ -194,26 +194,33 @@ def test_auditoria_metricas_seguridad_y_calculo(client: TestClient):
 
 
 def test_descuento_stock_y_bloqueo_por_stock_insuficiente(client: TestClient):
-    _registrar_producto_base(client, sku="SSD-NVME-1TB", nombre="SSD 1TB", precio=120.0, stock=2)
+    _registrar_producto_base(
+        client, sku="SSD-NVME-1TB", nombre="SSD 1TB", precio=120.0, stock=2
+    )
 
-    # Orden válida que agota el stock (2 unidades)
     res_ok = client.post(
         "/ordenes",
         json=_payload_orden_valida(
-            folio="ORD-STK-1", sku="SSD-NVME-1TB", precio=120.0, cantidad=2, descuento_pct=0.0
+            folio="ORD-STK-1",
+            sku="SSD-NVME-1TB",
+            precio=120.0,
+            cantidad=2,
+            descuento_pct=0.0,
         ),
     )
     assert res_ok.status_code == 201
 
-    # Verificar que el catálogo refleja stock_disponible = 0
     productos = client.get("/productos").json()
     assert productos[0]["stock_disponible"] == 0
 
-    # Intentar pedir 1 unidad adicional -> 409 Conflict por stock insuficiente
     res_fail = client.post(
         "/ordenes",
         json=_payload_orden_valida(
-            folio="ORD-STK-2", sku="SSD-NVME-1TB", precio=120.0, cantidad=1, descuento_pct=0.0
+            folio="ORD-STK-2",
+            sku="SSD-NVME-1TB",
+            precio=120.0,
+            cantidad=1,
+            descuento_pct=0.0,
         ),
     )
     assert res_fail.status_code == 409
@@ -221,32 +228,182 @@ def test_descuento_stock_y_bloqueo_por_stock_insuficiente(client: TestClient):
 
 
 def test_maquina_estados_y_reposicion_stock_al_cancelar(client: TestClient):
-    _registrar_producto_base(client, sku="MON-4K", nombre="Monitor 4K", precio=400.0, stock=5)
+    _registrar_producto_base(
+        client, sku="MON-4K", nombre="Monitor 4K", precio=400.0, stock=5
+    )
 
-    # Crear orden por 3 unidades -> stock baja de 5 a 2
     client.post(
         "/ordenes",
         json=_payload_orden_valida(
-            folio="ORD-EST-01", sku="MON-4K", precio=400.0, cantidad=3, descuento_pct=0.0
+            folio="ORD-EST-01",
+            sku="MON-4K",
+            precio=400.0,
+            cantidad=3,
+            descuento_pct=0.0,
         ),
     )
     assert client.get("/productos").json()[0]["stock_disponible"] == 2
 
-    # Transición válida: PENDIENTE -> PAGADA
-    res_pagada = client.patch("/ordenes/ORD-EST-01/estado", json={"nuevo_estado": "PAGADA"})
+    res_pagada = client.patch(
+        "/ordenes/ORD-EST-01/estado", json={"nuevo_estado": "PAGADA"}
+    )
     assert res_pagada.status_code == 200
     assert res_pagada.json()["estado"] == "PAGADA"
 
-    # Transición inválida: PAGADA -> ENTREGADA (saltando ENVIADA) -> 409 Conflict
-    res_invalida = client.patch("/ordenes/ORD-EST-01/estado", json={"nuevo_estado": "ENTREGADA"})
+    res_invalida = client.patch(
+        "/ordenes/ORD-EST-01/estado", json={"nuevo_estado": "ENTREGADA"}
+    )
     assert res_invalida.status_code == 409
 
-    # Cancelación válida: PAGADA -> CANCELADA -> repone las 3 unidades (vuelve a 5)
-    res_cancelada = client.patch("/ordenes/ORD-EST-01/estado", json={"nuevo_estado": "CANCELADA"})
+    res_cancelada = client.patch(
+        "/ordenes/ORD-EST-01/estado", json={"nuevo_estado": "CANCELADA"}
+    )
     assert res_cancelada.status_code == 200
     assert res_cancelada.json()["estado"] == "CANCELADA"
     assert client.get("/productos").json()[0]["stock_disponible"] == 5
 
-    # Estado terminal: intentar modificar una orden ya CANCELADA -> 409 Conflict
-    res_terminal = client.patch("/ordenes/ORD-EST-01/estado", json={"nuevo_estado": "PAGADA"})
+    res_terminal = client.patch(
+        "/ordenes/ORD-EST-01/estado", json={"nuevo_estado": "PAGADA"}
+    )
     assert res_terminal.status_code == 409
+
+
+def test_pagos_polimorficos_tarjeta_transferencia_efectivo(client: TestClient):
+    _registrar_producto_base(client, sku="LAP-PRO", precio=1000.0, stock=10)
+
+    # 1. Pago con Tarjeta
+    client.post(
+        "/ordenes",
+        json=_payload_orden_valida(
+            folio="ORD-P1",
+            sku="LAP-PRO",
+            precio=1000.0,
+            cantidad=1,
+            descuento_pct=0.0,
+        ),
+    )
+    res_tarjeta = client.post(
+        "/ordenes/ORD-P1/pagar",
+        headers={"Idempotency-Key": "key-tarjeta-001"},
+        json={
+            "metodo": "tarjeta",
+            "ultimos_4_digitos": "4242",
+            "autorizacion_banco": "AUTH9988",
+        },
+    )
+    assert res_tarjeta.status_code == 201
+    assert res_tarjeta.json()["referencia"] == "CARD-****4242-AUTH9988"
+    assert client.get("/ordenes/ORD-P1").json()["estado"] == "PAGADA"
+
+    # 2. Pago con Transferencia SPEI
+    client.post(
+        "/ordenes",
+        json=_payload_orden_valida(
+            folio="ORD-P2",
+            sku="LAP-PRO",
+            precio=1000.0,
+            cantidad=1,
+            descuento_pct=0.0,
+        ),
+    )
+    res_spei = client.post(
+        "/ordenes/ORD-P2/pagar",
+        headers={"Idempotency-Key": "key-spei-002"},
+        json={
+            "metodo": "transferencia",
+            "clave_rastreo": "SPEI12345678",
+            "banco_origen": "bbva",
+        },
+    )
+    assert res_spei.status_code == 201
+    assert res_spei.json()["referencia"] == "SPEI-BBVA-SPEI12345678"
+
+    # 3. Pago en Efectivo
+    client.post(
+        "/ordenes",
+        json=_payload_orden_valida(
+            folio="ORD-P3",
+            sku="LAP-PRO",
+            precio=1000.0,
+            cantidad=1,
+            descuento_pct=0.0,
+        ),
+    )
+    res_efectivo = client.post(
+        "/ordenes/ORD-P3/pagar",
+        headers={"Idempotency-Key": "key-cash-003"},
+        json={
+            "metodo": "efectivo",
+            "sucursal_cobro": "centro",
+        },
+    )
+    assert res_efectivo.status_code == 201
+    assert res_efectivo.json()["referencia"] == "CASH-CENTRO"
+
+
+def test_idempotencia_en_pagos_evita_doble_cobro(client: TestClient):
+    _registrar_producto_base(client, sku="KEY-MEC", precio=600.0, stock=5)
+    client.post(
+        "/ordenes",
+        json=_payload_orden_valida(
+            folio="ORD-IDEMP-01",
+            sku="KEY-MEC",
+            precio=600.0,
+            cantidad=1,
+            descuento_pct=0.0,
+        ),
+    )
+
+    payload_pago = {
+        "metodo": "tarjeta",
+        "ultimos_4_digitos": "1111",
+        "autorizacion_banco": "AUTH1111",
+    }
+
+    # Primera petición -> 201 Created
+    res_1 = client.post(
+        "/ordenes/ORD-IDEMP-01/pagar",
+        headers={"Idempotency-Key": "llave-unica-9999"},
+        json=payload_pago,
+    )
+    assert res_1.status_code == 201
+    assert "X-Idempotency-Replayed" not in res_1.headers
+
+    # Reintento con la MISMA llave -> 200 OK y header X-Idempotency-Replayed
+    res_2 = client.post(
+        "/ordenes/ORD-IDEMP-01/pagar",
+        headers={"Idempotency-Key": "llave-unica-9999"},
+        json=payload_pago,
+    )
+    assert res_2.status_code == 200
+    assert res_2.headers["X-Idempotency-Replayed"] == "true"
+    assert res_2.json()["id"] == res_1.json()["id"]
+
+
+def test_pagar_orden_cancelada_o_ya_pagada_con_otra_llave_retorna_409(client: TestClient):
+    _registrar_producto_base(client, sku="MOU-PRO", precio=550.0, stock=5)
+    client.post(
+        "/ordenes",
+        json=_payload_orden_valida(
+            folio="ORD-CONF-01",
+            sku="MOU-PRO",
+            precio=550.0,
+            cantidad=1,
+            descuento_pct=0.0,
+        ),
+    )
+
+    # Pagar con llave 1 -> OK
+    client.post(
+        "/ordenes/ORD-CONF-01/pagar",
+        headers={"Idempotency-Key": "llave-inicial-01"},
+        json={"metodo": "efectivo", "sucursal_cobro": "norte"},
+    )
+
+    # Intentar pagar la misma orden ya PAGADA con una llave distinta -> 409 Conflict
+    res_dup = client.post(
+        "/ordenes/ORD-CONF-01/pagar",
+        headers={"Idempotency-Key": "llave-distinta-02"},
+        json={"metodo": "efectivo", "sucursal_cobro": "norte"},
+    )
+    assert res_dup.status_code == 409
