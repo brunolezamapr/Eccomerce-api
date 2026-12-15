@@ -8,6 +8,12 @@ from store.modelos import (
     ItemOrdenDB,
     ProductoCreate,
     ProductoDB,
+    PagoDB,
+    MetodoPago,
+    PagoEfectivo,
+    PagoTarjeta,
+    PagoTransferencia
+    
 )
 from store.estados import GestorEstadoOrden
 
@@ -193,6 +199,39 @@ class GestorOrdenes:
         resultados = self.session.exec(stmt).all()
         return [self._convertir_a_pydantic(orden) for orden in resultados]
 
+    def procesar_pago_orden(self,folio:str,datos_pago:MetodoPago,idempotency_key:str) -> tuple[PagoDB,bool]:
+        stmt = select(PagoDB).where(PagoDB.idempotency_key == idempotency_key)
+        pago_existente = self.session.exec(stmt).first()
+        if pago_existente:
+            return (pago_existente,True)
+
+        stmt_orden = select(OrdenCompraDB).where(OrdenCompraDB.folio == folio.strip().upper())
+        orden_db = self.session.exec(stmt_orden).first()
+        if not orden_db:
+            raise LookupError(f"Folio  '{folio} no encontrado'")
+        GestorEstadoOrden.validar_transicion(orden_db.estado, "PAGADA")
+        
+        if isinstance(datos_pago,PagoTarjeta):
+            referencia = f"CARD-****{datos_pago.ultimos_4_digitos}-{datos_pago.autorizacion_banco}"
+        elif isinstance(datos_pago,PagoTransferencia):
+           referencia = f"SPEI-{datos_pago.banco_origen.upper()}-{datos_pago.clave_rastreo}"
+        elif isinstance(datos_pago,PagoEfectivo):
+            referencia = f"CASH-{datos_pago.sucursal_cobro.upper()}"
+
+        pago_db = PagoDB(idempotency_key=idempotency_key,
+                         folio_orden=orden_db.folio,
+                         orden_id=orden_db.id,
+                         metodo=datos_pago.metodo,
+                         monto_cobrado=orden_db.total_pagar,
+                         referencia=referencia)
+        orden_db.estado = "PAGADA"
+        self.session.add(pago_db)
+        self.session.add(orden_db)
+        self.session.commit()
+        self.session.refresh(pago_db)
+
+        return (pago_db,False)
+    
     @property
     def total_ordenes_validas(self):
         return self.session.exec(select(func.count(OrdenCompraDB.id))).one()
@@ -203,6 +242,8 @@ class GestorOrdenes:
             self.session.exec(select(func.sum(OrdenCompraDB.total_pagar))).one()
             or 0.0
         )
+
+    
 
     def __len__(self) -> int:
         return self.total_ordenes_validas

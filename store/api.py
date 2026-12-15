@@ -3,12 +3,12 @@ store/api.py - Capa de presentación HTTP (FastAPI) con inyección de sesiones S
 """
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, status, HTTPException, Depends, Query
+from fastapi import FastAPI, status, HTTPException, Depends, Query,Header,Response
 from sqlmodel import Session
 
 from store.database import crear_tablas, get_session
 from store.middleware import medir_tiempo_respuesta
-from store.modelos import OrdenCompra,  ProductoCreate, ProductoRead, OrdenEstadoPatch
+from store.modelos import OrdenCompra,  ProductoCreate, ProductoRead, OrdenEstadoPatch,MetodoPago,PagoRead
 from store.procesador import GestorOrdenes
 from store.seguridad import verificar_api_key
 
@@ -101,7 +101,31 @@ def obtener_orden_por_folio(
         )
     return orden
 
+@app.post("/ordenes/{folio}/pagar",status_code=status.HTTP_201_CREATED,response_model=PagoRead)
+def pagar_orden(
+    folio:str,
+    datos_pago: MetodoPago,
+    response:Response,
+    idempotency_key: str = Header(alias="Idempotency-Key",min_length=8),
+    gestor:GestorOrdenes = Depends(get_gestor)
+):  
+    try:
+        pago_db,replayed = gestor.procesar_pago_orden(folio,datos_pago,idempotency_key)
+        if replayed:
+            response.status_code = status.HTTP_200_OK
+            response.headers["X-Idempotency-Replayed"] = "true"
+        return pago_db
+        
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail=str(e))
 
+    
+    
+    
 @app.delete("/ordenes/{folio}", status_code=status.HTTP_204_NO_CONTENT)
 def eliminar_orden(
     folio: str,
