@@ -1,4 +1,4 @@
-from sqlmodel import Session, select, func
+from sqlmodel import Session, select, func,desc
 from store.modelos import (
     OrdenCompra,
     Cliente,
@@ -12,11 +12,15 @@ from store.modelos import (
     MetodoPago,
     PagoEfectivo,
     PagoTarjeta,
-    PagoTransferencia
+    PagoTransferencia,
+    UsuarioDB,
+    UsuarioCreate,
+    AuditLogDB
     
 )
 from store.estados import GestorEstadoOrden
-
+from store.seguridad import hashear_password,verificar_password
+from store.database import engine as default_engine 
 
 class GestorOrdenes:
     def __init__(self, session: Session):
@@ -46,6 +50,32 @@ class GestorOrdenes:
             fecha_creacion=orden_db.fecha_creacion,
             estado=orden_db.estado,
         )
+
+    def registrar_usuario(self,datos:UsuarioCreate) -> UsuarioDB:
+         email_norm = datos.email.strip().lower()
+         stmt = select(UsuarioDB).where(UsuarioDB.email == email_norm)
+         existente = self.session.exec(stmt).first()
+         if existente is not None:
+             raise ValueError("El usuario ya existe")
+
+         usuario_db = UsuarioDB(email=email_norm,hashed_password=hashear_password(datos.password),rol=datos.rol)
+         self.session.add(usuario_db)
+         self.session.commit()
+         self.session.refresh(usuario_db)
+         return usuario_db
+
+    def autenticar_usuario(self,email:str,password:str) -> UsuarioDB | None:
+        stmt = select(UsuarioDB).where(UsuarioDB.email == email.strip().lower())
+        usuario = self.session.exec(stmt).first()
+        if not usuario or not verificar_password(password,usuario.hashed_password):
+            return None
+
+        return usuario
+
+    def listar_auditoria(self,limit: int = 50) -> list[AuditLogDB]:
+        return list(self.session.exec(select(AuditLogDB).order_by(AuditLogDB.id.desc()).limit(limit)).all())
+         
+        
 
     def registrar_producto(self, datos: ProductoCreate) -> ProductoDB:
         stmt = select(ProductoDB).where(ProductoDB.sku == datos.sku)
@@ -257,3 +287,24 @@ class GestorOrdenes:
         if not orden_db:
             raise IndexError("Indice fuera de rango")
         return self._convertir_a_pydantic(orden_db)
+
+
+def registrar_evento_auditoria_bg(
+        usuario_email: str,
+        accion: str,
+        entidad: str,
+        entidad_id: str,
+        detalle: str,
+        db_engine=default_engine
+) -> None:
+
+    with Session(db_engine) as session:
+        log = AuditLogDB(
+            usuario_email=usuario_email,
+            accion=accion,
+            entidad=entidad,
+            entidad_id=entidad_id,
+            detalle=detalle
+        )
+        session.add(log)
+        session.commit()
