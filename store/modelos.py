@@ -24,6 +24,19 @@ class PagoTarjeta(BaseModel):
     ultimos_4_digitos: str = Field(pattern=r"^\d{4}$")
     autorizacion_banco: str = Field(min_length=4)
 
+class UsuarioCreate(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8)
+    rol: Literal["ADMIN","OPERADOR"] = "OPERADOR"
+
+
+class UsuarioRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    email: EmailStr 
+    rol: str
+    activo: bool
+
 class PagoTransferencia(BaseModel):
     metodo: Literal["transferencia"] = "transferencia"
     clave_rastreo: str = Field(min_length=8)
@@ -32,6 +45,25 @@ class PagoTransferencia(BaseModel):
 class PagoEfectivo(BaseModel):
     metodo: Literal["efectivo"] = "efectivo"
     sucursal_cobro: str = Field(min_length=3)
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+class TokenResponse(BaseModel):
+    access_token : str
+    token_type: str = "bearer"
+    rol: str
+
+class AuditLogRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    usuario_email: str
+    accion: str
+    entidad: str
+    entidad_id: str
+    detalle: str
+    creado_en: datetime
 
 class PagoRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -162,5 +194,20 @@ class PagoDB(SQLModel,table=True):
     monto_cobrado: float
     referencia: str
     fecha_pago: datetime = SQLField(default_factory=lambda: datetime.now(timezone.utc))
+    
+class UsuarioDB(SQLModel,table=True):
 
+    id: int | None = SQLField(default=None,primary_key=True)
+    email: str = SQLField(unique=True,index=True)
+    hashed_password: str
+    rol: str = SQLField(default="OPERADOR")
+    activo: bool = SQLField(default=True)
 
+class AuditLogDB(SQLModel,table=True):
+    id: int | None = SQLField(default=None,primary_key=True)
+    usuario_email: str = SQLField(index=True)
+    accion: str
+    entidad: str
+    entidad_id: str
+    detalle: str
+    creado_en: datetime = SQLField(default_factory=lambda: datetime.now(timezone.utc))
