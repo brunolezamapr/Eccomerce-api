@@ -1,6 +1,6 @@
 from fastapi import Depends,APIRouter,Query
 from store.modelos import UsuarioDB,AuditLogRead
-from store.procesador import GestorOrdenes
+from store.servicios import GestorOrdenes
 from store.seguridad import requerir_roles
 from store.dependencies import get_gestor
 

@@ -1,0 +1,155 @@
+from sqlmodel import Session, select
+from store.estados import GestorEstadoOrden
+from store.modelos import (
+    Cliente,
+    ClienteDB,
+    ItemOrden,
+    ItemOrdenDB,
+    OrdenCompra,
+    OrdenCompraDB,
+)
+from store.servicios.catalogo_service import ServicioCatalogo
+
+
+class ServicioOrdenes:
+    def __init__(self, session: Session):
+        self.session = session
+        self.catalogo = ServicioCatalogo(session)
+
+    def _convertir_a_pydantic(self, orden_db: OrdenCompraDB) -> OrdenCompra:
+        cliente = Cliente(
+            id_cliente=orden_db.cliente.codigo_cliente,
+            nombre=orden_db.cliente.nombre,
+            email=orden_db.cliente.email,
+        )
+        items = [
+            ItemOrden(
+                sku=item.sku,
+                precio_unitario=item.precio_unitario,
+                cantidad=item.cantidad,
+            )
+            for item in orden_db.items
+        ]
+        return OrdenCompra(
+            folio=orden_db.folio,
+            cliente=cliente,
+            items=items,
+            descuento_pct=orden_db.descuento_pct or 0.0,
+            fecha_creacion=orden_db.fecha_creacion,
+            estado=orden_db.estado,
+        )
+
+    def agregar_orden(self, orden: OrdenCompra) -> OrdenCompra:
+        folio_existente = self.session.exec(
+            select(OrdenCompraDB).where(OrdenCompraDB.folio == orden.folio)
+        ).first()
+        if folio_existente:
+            raise ValueError(f"El folio '{orden.folio}' ya se encuentra registrado.")
+
+        cliente_db = self.session.exec(
+            select(ClienteDB).where(
+                ClienteDB.codigo_cliente == orden.cliente.id_cliente
+            )
+        ).first()
+
+        if not cliente_db:
+            cliente_db = ClienteDB(
+                nombre=orden.cliente.nombre,
+                email=orden.cliente.email,
+                codigo_cliente=orden.cliente.id_cliente,
+            )
+            self.session.add(cliente_db)
+            self.session.flush()
+
+        # Delega validación y descuento de inventario al ServicioCatalogo
+        self.catalogo.descontar_stock(orden.items)
+
+        items_db = [
+            ItemOrdenDB(
+                sku=item.sku,
+                precio_unitario=item.precio_unitario,
+                cantidad=item.cantidad,
+                subtotal=item.subtotal,
+            )
+            for item in orden.items
+        ]
+
+        orden_db = OrdenCompraDB(
+            folio=orden.folio,
+            cliente_id=cliente_db.id,
+            descuento_pct=orden.descuento_pct,
+            fecha_creacion=orden.fecha_creacion,
+            total_pagar=orden.total_pagar,
+            items=items_db,
+        )
+
+        self.session.add(orden_db)
+        self.session.commit()
+        self.session.refresh(orden_db)
+        return self._convertir_a_pydantic(orden_db)
+
+    def cambiar_estado_orden(self, folio: str, nuevo_estado: str) -> OrdenCompra | None:
+        stmt = select(OrdenCompraDB).where(
+            OrdenCompraDB.folio == folio.strip().upper()
+        )
+        orden_db = self.session.exec(stmt).first()
+        if not orden_db:
+            return None
+
+        GestorEstadoOrden.validar_transicion(orden_db.estado, nuevo_estado)
+
+        if nuevo_estado == "CANCELADA":
+            self.catalogo.reponer_stock(orden_db.items)
+
+        orden_db.estado = nuevo_estado
+        self.session.add(orden_db)
+        self.session.commit()
+        self.session.refresh(orden_db)
+        return self._convertir_a_pydantic(orden_db)
+
+    def obtener_por_folio(self, folio: str) -> OrdenCompra | None:
+        stmt = select(OrdenCompraDB).where(
+            OrdenCompraDB.folio == folio.strip().upper()
+        )
+        orden_db = self.session.exec(stmt).first()
+        return self._convertir_a_pydantic(orden_db) if orden_db else None
+
+    def eliminar_por_folio(self, folio: str) -> bool:
+        stmt = select(OrdenCompraDB).where(
+            OrdenCompraDB.folio == folio.strip().upper()
+        )
+        orden_db = self.session.exec(stmt).first()
+        if not orden_db:
+            return False
+        self.session.delete(orden_db)
+        self.session.commit()
+        return True
+
+    def filtrar_ordenes(
+        self,
+        id_cliente: str | None = None,
+        monto_minimo: float | None = None,
+        skip: int = 0,
+        limit: int = 100,
+    ) -> list[OrdenCompra]:
+        stmt = select(OrdenCompraDB)
+        if id_cliente:
+            stmt = stmt.join(ClienteDB).where(
+                ClienteDB.codigo_cliente == id_cliente.strip().upper()
+            )
+        if monto_minimo is not None:
+            stmt = stmt.where(OrdenCompraDB.total_pagar >= monto_minimo)
+
+        stmt = stmt.offset(skip).limit(limit)
+        resultados = self.session.exec(stmt).all()
+        return [self._convertir_a_pydantic(orden) for orden in resultados]
+
+    def obtener_por_indice(self, index: int) -> OrdenCompra:
+        if index < 0:
+            raise IndexError("El índice no puede ser negativo")
+        orden_db = self.session.exec(
+            select(OrdenCompraDB).offset(index).limit(1)
+        ).first()
+        if not orden_db:
+            raise IndexError("Índice fuera de rango")
+        return self._convertir_a_pydantic(orden_db)

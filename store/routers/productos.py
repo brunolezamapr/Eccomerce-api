@@ -3,8 +3,7 @@ from fastapi import APIRouter,Depends,HTTPException,status
 from store.modelos import ProductoRead,ProductoCreate,UsuarioDB
 from store.dependencies import get_gestor
 from store.seguridad import requerir_roles
-from store.procesador import GestorOrdenes
-
+from store.servicios import GestorOrdenes
 router = APIRouter(prefix="/productos",tags=["Catalogo de Productos"])
 
 @router.post("",status_code=status.HTTP_201_CREATED,response_model=ProductoRead)

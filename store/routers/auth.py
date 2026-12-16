@@ -1,6 +1,6 @@
 from fastapi import APIRouter,Depends,HTTPException,status,FastAPI
 from store.modelos import UsuarioCreate,UsuarioRead,LoginRequest,TokenResponse
-from store.procesador import GestorOrdenes
+from store.servicios import GestorOrdenes
 from store.dependencies import get_gestor
 from store.seguridad import crear_access_token
 

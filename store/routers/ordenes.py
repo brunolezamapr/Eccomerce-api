@@ -1,6 +1,6 @@
 from fastapi import APIRouter,BackgroundTasks,Depends,Header,HTTPException,Query,Response,status
 from store.modelos import OrdenCompra,OrdenEstadoPatch,MetodoPago,PagoRead,UsuarioDB
-from store.procesador import GestorOrdenes,registrar_evento_auditoria_bg
+from store.servicios import GestorOrdenes,registrar_evento_auditoria_bg
 from store.dependencies import get_gestor
 from store.seguridad import requerir_roles
 
