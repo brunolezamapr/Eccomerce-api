@@ -1,5 +1,6 @@
 from sqlmodel import SQLModel,create_engine,Session
 from pathlib import Path
+from fastapi import BackgroundTasks
 
 DB_PATH = Path.home() / "ecommerce.db" 
 DATABASE_URL = f"sqlite:///{DB_PATH}"
