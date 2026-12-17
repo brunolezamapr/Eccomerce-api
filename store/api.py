@@ -8,7 +8,7 @@ from sqlmodel import Session
 
 from store.routers import auth,productos,auditoria,ordenes
 from store.middleware import medir_tiempo_respuesta
-from database import crear_tablas
+from store.database import crear_tablas
 
 
 
