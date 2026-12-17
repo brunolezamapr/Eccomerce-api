@@ -3,7 +3,7 @@ from datetime import datetime,timezone,timedelta
 from fastapi.security import APIKeyHeader
 from pwdlib import PasswordHash
 import jwt
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials,HTTPBearer
 from fastapi import Depends,HTTPException,status
 from sqlmodel import Session,select
 from store.database import get_session
@@ -17,7 +17,7 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
 password_hasher = PasswordHash.recommended()
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+bearer_scheme = HTTPBearer()
 
 def hashear_password(password: str) -> str:
 
@@ -34,9 +34,10 @@ def crear_access_token(data:dict) -> str:
 
 
 def obtener_usuario_actual(
-    token: str = Depends(oauth2_scheme),
+    credencianles: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     session: Session = Depends(get_session),
 ) -> UsuarioDB:
+    token = credencianles.credentials
     credenciales_error = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Token inválido o expirado",
