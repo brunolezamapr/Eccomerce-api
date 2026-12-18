@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, status, HTTPException, Depends, Query,Header,Response,BackgroundTasks,APIRouter
 from sqlmodel import Session
 
-from store.routers import auth,productos,auditoria,ordenes
+from store.routers import auth,productos,auditoria,ordenes,health
 from store.middleware import medir_tiempo_respuesta
 from store.database import crear_tablas
 
@@ -32,6 +32,8 @@ app.include_router(auth.router)
 app.include_router(productos.router)
 app.include_router(ordenes.router)
 app.include_router(auditoria.router)
+app.include_router(health.router)
+
 
 
 
