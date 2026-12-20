@@ -67,7 +67,7 @@ class ServicioPagos:
         stmt = select(PagoDB).where(PagoDB.idempotency_key == idempotency_key)
         idempotency_db = self.session.exec(stmt).first()
         if idempotency_db:
-            return (True,idempotency_db)
+            return (idempotency_db,True)
 
         folio_norm = folio.strip().upper()
         orden_folio = select(OrdenCompraDB).where(OrdenCompraDB.folio == folio_norm)
