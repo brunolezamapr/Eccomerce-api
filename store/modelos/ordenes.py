@@ -58,5 +58,9 @@ class OrdenCompra(BaseModel):
 
 
 class OrdenEstadoPatch(BaseModel):
-    nuevo_estado: Literal["PENDIENTE","PAGADA","ENVIADA","ENTREGADA","CANCELADA"]
+    nuevo_estado: Literal["PENDIENTE","PAGADA","ENVIADA","ENTREGADA","CANCELADA","REEMBOLSADA"]
 
+class ReembolsoRequest(BaseModel):
+
+    motivo: str = Field(min_length=10,max_length=200)
+    
