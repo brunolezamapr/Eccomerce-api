@@ -148,3 +148,52 @@ def test_pagar_orden_cancelada_o_ya_pagada_con_otra_llave_retorna_409(client: Te
         json={"metodo": "efectivo", "sucursal_cobro": "norte"},
     )
     assert res_dup.status_code == 409
+
+
+def test_reembolso_repone_stock_y_bloquea_operador(client: TestClient):
+    headers_admin = obtener_headers_auth(client, email="admin.ref@ecommerce.com", rol="ADMIN")
+    headers_op = obtener_headers_auth(client, email="op.ref@ecommerce.com", rol="OPERADOR")
+
+    registrar_producto_base(client, headers_admin, sku="AUR-PRO", precio=500.0, stock=5)
+    client.post(
+        "/ordenes",
+        json=payload_orden_valida(
+            folio="ORD-REF-01", sku="AUR-PRO", precio=500.0, cantidad=2, descuento_pct=0.0
+        ),
+    )
+    assert client.get("/productos").json()[0]["stock_disponible"] == 3
+
+    # Pagar primero
+    client.post(
+        "/ordenes/ORD-REF-01/pagar",
+        headers={**headers_op, "Idempotency-Key": "pago-ref-0001"},
+        json={"metodo": "efectivo", "sucursal_cobro": "centro"},
+    )
+
+    # OPERADOR no puede reembolsar -> 403
+    res_op = client.post(
+        "/ordenes/ORD-REF-01/reembolsar",
+        headers={**headers_op, "Idempotency-Key": "refund-op-0001"},
+        json={"motivo": "Cliente cambió de opinión"},
+    )
+    assert res_op.status_code == 403
+
+    # ADMIN sí puede reembolsar -> 201 y stock vuelve a 5
+    res_ok = client.post(
+        "/ordenes/ORD-REF-01/reembolsar",
+        headers={**headers_admin, "Idempotency-Key": "refund-admin-0001"},
+        json={"motivo": "Producto defectuoso"},
+    )
+    assert res_ok.status_code == 201
+    assert res_ok.json()["monto_cobrado"] == -1000.0
+    assert client.get("/ordenes/ORD-REF-01").json()["estado"] == "REEMBOLSADA"
+    assert client.get("/productos").json()[0]["stock_disponible"] == 5
+
+    # Replay idempotente -> 200
+    res_replay = client.post(
+        "/ordenes/ORD-REF-01/reembolsar",
+        headers={**headers_admin, "Idempotency-Key": "refund-admin-0001"},
+        json={"motivo": "Producto defectuoso"},
+    )
+    assert res_replay.status_code == 200
+    assert res_replay.headers["X-Idempotency-Replayed"] == "true"

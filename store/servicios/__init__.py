@@ -95,6 +95,11 @@ class GestorOrdenes:
     def __getitem__(self, index: int) -> OrdenCompra:
         return self.ordenes.obtener_por_indice(index)
 
+    def reembolsar_orden(
+            self,folio: str,motivo: str,idempotency_key:str 
+    ) -> tuple[PagoDB,bool]:
+        return self.pagos.reembolsar_orden(folio,motivo,idempotency_key)
+
 
 __all__ = [
     "GestorOrdenes",

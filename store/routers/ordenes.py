@@ -1,5 +1,5 @@
 from fastapi import APIRouter,BackgroundTasks,Depends,Header,HTTPException,Query,Response,status
-from store.modelos import OrdenCompra,OrdenEstadoPatch,MetodoPago,PagoRead,UsuarioDB
+from store.modelos import OrdenCompra,OrdenEstadoPatch,MetodoPago,PagoRead,UsuarioDB,ReembolsoRequest
 from store.servicios import GestorOrdenes,registrar_evento_auditoria_bg
 from store.dependencies import get_gestor
 from store.seguridad import requerir_roles
@@ -140,3 +140,36 @@ def eliminar_orden(
         )
     return None
 
+@router.post("/{folio}/reembolsar",status_code=status.HTTP_201_CREATED)
+def reembolsar_orden(
+    folio: str,
+    body: ReembolsoRequest,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    idempotency_key: str = Header(...,alias="Idempotency-Key",min_length=8),
+    usuario: UsuarioDB = Depends(requerir_roles("ADMIN")),
+    gestor: GestorOrdenes = Depends(get_gestor),
+
+):
+    try:
+        reembolso_db,replayed = gestor.reembolsar_orden(
+            folio,body.motivo,idempotency_key
+        )
+        if replayed:
+            response.status_code = status.HTTP_200_OK
+            response.headers["X-Idempotency-Replayed"] = "true"
+        else:
+            background_tasks.add_task(
+                registrar_evento_auditoria_bg,
+                usuario_email=usuario.email,
+                accion="REEMBOLSO_REGISTRADO",
+                entidad="OrdenCompra",
+                entidad_id=reembolso_db.folio_orden,
+                detalle=f"Reembolso ${abs(reembolso_db.monto_cobrado)}",
+                db_engine= gestor.session.get_bind()
+            )
+            return reembolso_db
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail=str(e))

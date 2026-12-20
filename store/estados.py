@@ -3,10 +3,11 @@ class GestorEstadoOrden:
 
     TRANSICIONES_VALIDAS =  {
         "PENDIENTE": {"PAGADA","CANCELADA"},
-        "PAGADA": {"ENVIADA","CANCELADA"},
+        "PAGADA": {"ENVIADA","CANCELADA","REEMBOLSADA"},
         "ENVIADA": {"ENTREGADA"},
         "ENTREGADA": set(),
         "CANCELADA": set(),
+        "REEMBOLSADA": set(), 
     }
 
     @staticmethod

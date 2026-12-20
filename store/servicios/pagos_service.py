@@ -8,11 +8,14 @@ from store.modelos import (
     PagoTarjeta,
     PagoTransferencia,
 )
+from store.servicios import ServicioCatalogo
 
 
 class ServicioPagos:
     def __init__(self, session: Session):
         self.session = session
+        self.catalogo = ServicioCatalogo(session)
+
 
     def procesar_pago_orden(
         self, folio: str, datos_pago: MetodoPago, idempotency_key: str
@@ -59,3 +62,39 @@ class ServicioPagos:
         self.session.refresh(pago_db)
 
         return (pago_db, False)
+
+    def reembolsar_orden(self,folio,motivo,idempotency_key):
+        stmt = select(PagoDB).where(PagoDB.idempotency_key == idempotency_key)
+        idempotency_db = self.session.exec(stmt).first()
+        if idempotency_db:
+            return (True,idempotency_db)
+
+        folio_norm = folio.strip().upper()
+        orden_folio = select(OrdenCompraDB).where(OrdenCompraDB.folio == folio_norm)
+        orden_db = self.session.exec(orden_folio).first()
+        if not orden_db:
+            raise LookupError(f"La orden con el folio {folio} no existe")
+
+        GestorEstadoOrden.validar_transicion(orden_db.estado,"REEMBOLSADA")
+
+        reembolso_db = PagoDB(  
+                idempotency_key=idempotency_key,
+                folio_orden=orden_db.folio,
+                orden_id=orden_db.id,
+                metodo="reembolso",
+                monto_cobrado=-abs(orden_db.total_pagar),
+                referencia=f"REFUND-{orden_db.folio}-{motivo[:20].upper().replace(' ', '_')}" 
+
+        )
+        orden_db.estado = "REEMBOLSADA"
+        self.catalogo.reponer_stock(orden_db.items)
+        self.session.add(reembolso_db)
+        self.session.add(orden_db)
+        self.session.commit()
+        self.session.refresh(reembolso_db)
+
+        return (reembolso_db,False)
+
+    
+
+    
