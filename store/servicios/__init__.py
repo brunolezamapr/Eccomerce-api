@@ -100,6 +100,12 @@ class GestorOrdenes:
     ) -> tuple[PagoDB,bool]:
         return self.pagos.reembolsar_orden(folio,motivo,idempotency_key)
 
+    def crear_intento_pago_stripe(self,folio:str,idempotency_key: str):
+        return self.pagos.crear_intento_pago_stripe(folio,idempotency_key)
+
+    def confirmar_webhook_stripe(self,payload_bytes: bytes,signature_header:str) -> tuple[PagoDB | None,bool]:
+        return self.pagos.confirmar_webhook_stripe(payload_bytes,signature_header)
+
 
 __all__ = [
     "GestorOrdenes",
