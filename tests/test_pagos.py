@@ -8,7 +8,8 @@ from tests.helpers import (
     payload_orden_valida,
     registrar_producto_base,
 )
-
+from unittest.mock import patch,MagicMock
+from sqlmodel import Session, select
 
 def test_pagos_polimorficos_tarjeta_transferencia_efectivo(client: TestClient):
     headers_admin = obtener_headers_auth(client)
