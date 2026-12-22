@@ -65,6 +65,7 @@ shellingham==1.5.4
 SQLAlchemy==2.1.10
 sqlmodel==0.0.50
 starlette==1.10.0
+stripe==17.2.0
 truststore==0.10.5
 typer==0.29.3
 typing-inspection==0.4.5
