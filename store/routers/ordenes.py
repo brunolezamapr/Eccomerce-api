@@ -1,8 +1,9 @@
-from fastapi import APIRouter,BackgroundTasks,Depends,Header,HTTPException,Query,Response,status
-from store.modelos import OrdenCompra,OrdenEstadoPatch,MetodoPago,PagoRead,UsuarioDB,ReembolsoRequest
+from fastapi import APIRouter,BackgroundTasks,Depends,Header,HTTPException,Query,Response,status,Request
+from store.modelos import OrdenCompra,OrdenEstadoPatch,MetodoPago,PagoRead,UsuarioDB,ReembolsoRequest,StripeIntentRead
 from store.servicios import GestorOrdenes,registrar_evento_auditoria_bg
 from store.dependencies import get_gestor
 from store.seguridad import requerir_roles
+import stripe
 
 router = APIRouter(prefix="/ordenes", tags=["Órdenes y Pagos"])
 
@@ -140,36 +141,15 @@ def eliminar_orden(
         )
     return None
 
-@router.post("/{folio}/reembolsar",status_code=status.HTTP_201_CREATED)
-def reembolsar_orden(
-    folio: str,
-    body: ReembolsoRequest,
-    response: Response,
-    background_tasks: BackgroundTasks,
-    idempotency_key: str = Header(...,alias="Idempotency-Key",min_length=8),
-    usuario: UsuarioDB = Depends(requerir_roles("ADMIN")),
-    gestor: GestorOrdenes = Depends(get_gestor),
 
-):
+@router.post("/{folio}/stripe-intent",status_code=status.HTTP_201_CREATED,response_model=StripeIntentRead)
+def orden_stripe_por_folio(folio:str,idempotency_key:str = Header(...,alias="Idempotency-Key",min_length=8),
+                           gestor: GestorOrdenes = Depends(get_gestor),
+                           usuario: UsuarioDB = Depends(requerir_roles("ADMIN","OPERADOR"))):
     try:
-        reembolso_db,replayed = gestor.reembolsar_orden(
-            folio,body.motivo,idempotency_key
-        )
-        if replayed:
-            response.status_code = status.HTTP_200_OK
-            response.headers["X-Idempotency-Replayed"] = "true"
-        else:
-            background_tasks.add_task(
-                registrar_evento_auditoria_bg,
-                usuario_email=usuario.email,
-                accion="REEMBOLSO_REGISTRADO",
-                entidad="OrdenCompra",
-                entidad_id=reembolso_db.folio_orden,
-                detalle=f"Reembolso ${abs(reembolso_db.monto_cobrado)}",
-                db_engine= gestor.session.get_bind()
-            )
-            return reembolso_db
+        intent = gestor.crear_intento_pago_stripe(folio=folio,idempotency_key=idempotency_key)
+        return intent
     except LookupError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=str(e))
+        raise HTTPException(status.HTTP_404_NOT_FOUND,detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail=str(e))
