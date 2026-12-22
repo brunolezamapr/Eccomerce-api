@@ -6,6 +6,7 @@ from store.modelos.pagos import (
     PagoRead,
     PagoTarjeta,
     PagoTransferencia,
+    StripeIntentRead
     
 )
 from store.modelos.seguridad import (
@@ -32,5 +33,5 @@ __all__ = [
     "PagoTarjeta", "PagoTransferencia", "PagoEfectivo", "MetodoPago", "PagoRead",
     "UsuarioCreate", "UsuarioRead", "LoginRequest", "TokenResponse", "AuditLogRead",
     "ClienteDB", "OrdenCompraDB", "ItemOrdenDB", "ProductoDB", "PagoDB", "UsuarioDB", "AuditLogDB",
-    "ReembolsoRequest"
+    "ReembolsoRequest","StripeIntentRead"
 ]
