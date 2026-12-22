@@ -41,3 +41,13 @@ class PagoRead(BaseModel):
     referencia: str
     fecha_pago: datetime
 
+class StripeIntentRead(BaseModel):
+
+    payment_intent_id: str
+    client_secret: str
+    folio_orden: str
+    monto_mxn: float
+    moneda: str = "mxn"
+
+    
+
