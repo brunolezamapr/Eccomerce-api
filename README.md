@@ -1,70 +1,137 @@
-# 🛒 E-Commerce Order Pipeline API (v3.0 - SQLModel & SQLite)
+# 🛒 API E-Commerce — Órdenes, Pagos y Webhooks con Stripe
 
-API RESTful modular desarrollada en Python con **FastAPI**, **Pydantic v2** y **SQLModel (SQLAlchemy + SQLite)** para la validación, procesamiento, persistencia relacional y auditoría de órdenes de compra en comercio electrónico.
+API RESTful modular construida con **FastAPI**, **Pydantic v2**, **SQLModel**, **PostgreSQL** y **Stripe**, diseñada para la gestión de órdenes de compra, control de inventario, autenticación JWT/RBAC y procesamiento de pagos idempotentes con webhooks.
 
-## 📌 Características Técnicas
+## 🛠️ Stack Tecnológico
 
-- **Persistencia Relacional (`SQLModel` + `SQLite`):** Esquema normalizado en tres tablas (`ClienteDB`, `OrdenCompraDB`, `ItemOrdenDB`) con llaves primarias autogeneradas, índices únicos (`folio`, `codigo_cliente`), relaciones bidireccionales (`Relationship` / `back_populates`) y eliminación en cascada (`cascade_delete=True`).
-- **Validación de Negocio Estricta (`Pydantic v2`):**
-  - Verificación de formatos con expresiones regulares (`^CLI-\d{4}$`).
-  - Normalización automática de SKUs y folios a mayúsculas.
-  - Regla de negocio transversal (`@model_validator`): prohíbe aplicar descuentos en órdenes cuyo subtotal bruto sea inferior a `$500.00`.
-  - Cálculo dinámico de subtotales y monto total a pagar (`@computed_field`).
-  - Manejo de fechas conscientes de zona horaria (`timezone.utc`).
-- **Inyección de Dependencias (`Depends`):** Gestión aislada del ciclo de vida de sesiones de base de datos por petición HTTP (`get_session` $\rightarrow$ `get_gestor`).
-- **Seguridad y Observabilidad:**
-  - Autenticación mediante cabecera `X-API-Key` para rutas administrativas (`/auditoria/metricas`).
-  - Middleware HTTP personalizado para medir el tiempo de respuesta de cada solicitud.
-- **Pruebas de Integración Aisladas (`pytest`):** Suite automatizada sobre una base de datos SQLite en memoria (`StaticPool`) mediante `app.dependency_overrides` sin afectar la base de datos de desarrollo.
+* **Python 3.13+**
+* **FastAPI** (`APIRouter`, `Depends`, `BackgroundTasks`, `lifespan`, Middleware HTTP)
+* **Pydantic v2** (`frozen=True`, `@field_validator`, `@model_validator`, `@computed_field`, uniones discriminadas)
+* **SQLModel & PostgreSQL 17** (migraciones gestionadas con **Alembic**)
+* **Stripe API (`stripe-python`) & Stripe CLI** (`PaymentIntent`, verificación de firma HMAC `Stripe-Signature`, idempotencia)
+* **Docker & Docker Compose** (orquestación de `db`, `api` y `stripe`)
+* **Pytest & TestClient** (`unittest.mock` para pruebas sin conexión a internet)
 
-## 📁 Arquitectura del Proyecto
+## 📂 Estructura del Proyecto
 
 ```text
 ecommerce_project/
-│
-├── .gitignore
-├── README.md
-├── requirements.txt
-│
+├── alembic/                 # Migraciones de base de datos
 ├── store/
 │   ├── __init__.py
-│   ├── database.py      # Configuración del engine SQLite, creación de tablas y get_session
-│   ├── modelos.py       # Esquemas Pydantic (entrada/salida) y modelos relacionales (*DB)
-│   ├── procesador.py    # Capa CRUD y consultas SQL con Session (GestorOrdenes)
-│   ├── seguridad.py     # Dependencia de validación por API Key
-│   ├── middleware.py    # Middleware de medición de latencia HTTP
-│   └── api.py           # Endpoints FastAPI e inyección de dependencias
-│
-└── tests/
-    └── test_api.py      # Pruebas de integración aisladas con SQLite en memoria
+│   ├── api.py               # Ensamblador principal (FastAPI, middleware, routers)
+│   ├── config.py            # Configuración centralizada y variables de entorno
+│   ├── database.py          # Motor SQLModel y sesiones de PostgreSQL/SQLite
+│   ├── dependencies.py      # Dependencia compartida get_gestor()
+│   ├── estados.py           # Máquina de estados (GestorEstadoOrden)
+│   ├── middleware.py        # Medición de latencia (X-Process-Time-Ms)
+│   ├── seguridad.py         # JWT y control de acceso por roles (RBAC)
+│   ├── modelos/             # Esquemas Pydantic v2 y tablas SQLModel por dominio
+│   │   ├── __init__.py
+│   │   ├── catalogo.py
+│   │   ├── ordenes.py
+│   │   ├── pagos.py
+│   │   ├── seguridad.py
+│   │   └── tablas_db.py
+│   ├── routers/             # Endpoints divididos con APIRouter
+│   │   ├── __init__.py
+│   │   ├── auditoria.py
+│   │   ├── auth.py
+│   │   ├── health.py
+│   │   ├── ordenes.py
+│   │   ├── productos.py
+│   │   └── webhooks.py
+│   └── servicios/           # Lógica de negocio por dominio
+│       ├── __init__.py
+│       ├── auditoria_service.py
+│       ├── auth_service.py
+│       ├── catalogo_service.py
+│       ├── ordenes_service.py
+│       └── pagos_service.py
+├── tests/
+│   ├── conftest.py
+│   ├── helpers.py
+│   ├── test_api.py
+│   └── test_pagos_stripe.py # Tests unitarios/integración de Stripe con mocks
+├── .env.example
+├── alembic.ini
+├── docker-compose.yml
+├── Dockerfile
+├── requirements.txt
+└── README.md
+
+## 🔐 Variables de Entorno (`.env`)
+
+Crea un archivo `.env` en la raíz del proyecto tomando como base `.env.example`:
+
+```env
+DATABASE_URL=postgresql+psycopg://usuario:password@db:5432/ecommerce
+POSTGRES_USER=usuario
+POSTGRES_PASSWORD=password
+POSTGRES_DB=ecommerce
+SECRET_KEY=tu_clave_secreta_jwt
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
 ```
 
-## 🚀 Instalación y Ejecución
+> **Nota:** Nunca subas tu archivo `.env` real a GitHub.
 
-1. **Activar el entorno virtual e instalar dependencias:**
+## 🐳 Ejecución con Docker Compose
+
+1. Levanta los servicios (`db`, `api` y `stripe`):
    ```bash
-   python3 -m venv venv
-   source venv/bin/activate
-   pip install fastapi[standard] sqlmodel pytest httpx
+   docker compose up --build
    ```
-
-2. **Levantar el servidor de desarrollo:**
+2. Consulta el *webhook signing secret* (`whsec_...`) que imprime el contenedor de Stripe:
    ```bash
-   python -m fastapi dev store/api.py
+   docker compose logs -f stripe
    ```
-   La documentación interactiva estará disponible en `http://127.0.0.1:8000/docs`.
-
-3. **Ejecutar la suite de pruebas:**
+   Si el valor `whsec_...` cambió, actualízalo en tu `.env` y reinicia solo la API:
    ```bash
-   pytest -v
+   docker compose up -d api
    ```
+3. Documentación interactiva (Swagger UI): `http://localhost:8000/docs`
 
-## 🔗 Endpoints Principales
+### Probar Webhooks de Stripe en Local
 
-| Método | Ruta | Descripción | Autenticación |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/ordenes` | Valida y registra una nueva orden con cliente e ítems en SQLite (`201 Created` / `409 Conflict`). | Pública |
-| `GET` | `/ordenes` | Lista órdenes con filtros opcionales (`id_cliente`, `monto_minimo`) y paginación (`skip`, `limit`). | Pública |
-| `GET` | `/ordenes/{folio}` | Consulta una orden específica por su folio (`200 OK` / `404 Not Found`). | Pública |
-| `DELETE` | `/ordenes/{folio}` | Elimina una orden y sus ítems asociados en cascada (`204 No Content`). | Pública |
-| `GET` | `/auditoria/metricas` | Devuelve el total de órdenes válidas y los ingresos acumulados. | Cabecera `X-API-Key` |
+En otra terminal, dispara un evento simulado con Stripe CLI:
+
+```bash
+stripe trigger payment_intent.succeeded
+```
+
+En los logs del contenedor `stripe` deberías ver:
+
+```text
+<-- [200] POST http://api:8000/webhooks/stripe
+```
+
+## 🔌 Principales Endpoints
+
+| Método | Ruta | Descripción |
+| :--- | :--- | :--- |
+| `POST` | `/auth/registro` | Registra un nuevo usuario |
+| `POST` | `/auth/login` | Inicia sesión y devuelve un token JWT |
+| `POST` / `GET` | `/productos` | Crea y lista productos del catálogo |
+| `POST` / `GET` | `/ordenes` | Crea órdenes (con validaciones Pydantic) y lista con paginación |
+| `GET` / `DELETE` | `/ordenes/{folio}` | Consulta o elimina una orden por folio |
+| `PATCH` | `/ordenes/{folio}/estado` | Actualiza estado respetando la máquina de estados |
+| `POST` | `/ordenes/{folio}/pagar` | Procesa pago local polimórfico con `Idempotency-Key` |
+| `POST` | `/ordenes/{folio}/stripe-intent` | Crea un `PaymentIntent` en Stripe (requiere rol `ADMIN` u `OPERADOR` y header `Idempotency-Key`) |
+| `POST` | `/webhooks/stripe` | Recibe eventos de Stripe, verifica `Stripe-Signature`, confirma el pago de forma idempotente y audita en segundo plano |
+| `GET` | `/auditoria/metricas` | Métricas agregadas de órdenes e ingresos |
+| `GET` | `/auditoria/logs` | Bitácora de eventos de auditoría |
+
+## 🧪 Pruebas Automatizadas
+
+Ejecuta toda la suite de pruebas (incluyendo las pruebas de Stripe con `unittest.mock` sin necesidad de conexión a internet):
+
+```bash
+pytest -v
+```
+
+Para correr únicamente los tests de Stripe:
+
+```bash
+pytest tests/test_pagos_stripe.py -v
+```
