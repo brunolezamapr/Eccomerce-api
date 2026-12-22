@@ -6,6 +6,8 @@ class Settings:
     SECRET_KEY: str = os.getenv("SECRET_KEY", "qfC$Utg<gqOjv#EA")
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    STRIPE_SECRET_KEY: str =  os.getenv("STRIPE_SECRET_KEY","")
+    STRIPE_WEBHOOK_SECRET: str = os.getenv("STRIPE_WEBHOOK_SECRET","")
 
 
 settings = Settings()

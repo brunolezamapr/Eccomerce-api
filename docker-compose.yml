@@ -27,6 +27,21 @@ services:
       db:
         condition: service_healthy
   
+  stripe:
+    image: stripe/stripe-cli:latest
+    env_file:
+      - .env
+    environment:
+      - STRIPE_API_KEY=${STRIPE_SECRET_KEY}
+    command: >
+        listen
+        --events payment_intent.succeeded
+        --forward-to api:8000/webhooks/stripe
+        --skip-update
+        --skip-verify
+    depends_on:
+      - api
+
 volumes:
 
 
