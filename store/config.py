@@ -8,6 +8,7 @@ class Settings:
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     STRIPE_SECRET_KEY: str =  os.getenv("STRIPE_SECRET_KEY","")
     STRIPE_WEBHOOK_SECRET: str = os.getenv("STRIPE_WEBHOOK_SECRET","")
+    REDIS_URL: str = os.getenv("REDIS_URL","redis://localhost:6379/0")
 
 
 settings = Settings()
