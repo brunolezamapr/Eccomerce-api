@@ -4,11 +4,11 @@ from store.seguridad import requerir_roles
 from store.dependencies import get_gestor
 import stripe
 from store.servicios import GestorOrdenes,registrar_evento_auditoria_bg
-
+from store.cache import invalidar_cache
 
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 
-
+CLAVE_METRICAS = "auditoria:metricas"
 
 @router.post("/stripe")
 async def webhook_stripe(request:Request,background_tasks:BackgroundTasks,
@@ -31,4 +31,5 @@ async def webhook_stripe(request:Request,background_tasks:BackgroundTasks,
                                   entidad_id=pago_db.folio_orden,
                                   detalle="Pago confirmado",
                                   db_engine=gestor.session.get_bind())
+        invalidar_cache(CLAVE_METRICAS)
     return {"status":"ok"}

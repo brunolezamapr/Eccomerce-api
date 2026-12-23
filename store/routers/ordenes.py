@@ -4,8 +4,11 @@ from store.servicios import GestorOrdenes,registrar_evento_auditoria_bg
 from store.dependencies import get_gestor
 from store.seguridad import requerir_roles
 import stripe
+from store.cache import invalidar_cache
+
 
 router = APIRouter(prefix="/ordenes", tags=["Órdenes y Pagos"])
+CLAVE_METRICAS = "auditoria:metricas"
 
 @router.get("", response_model=list[OrdenCompra])
 def listar_ordenes(
@@ -31,7 +34,9 @@ def crear_ordenes(
     gestor: GestorOrdenes = Depends(get_gestor),
 ):
     try:
-        return gestor.agregar_orden(orden)
+        orden_creada =  gestor.agregar_orden(orden)
+        invalidar_cache(CLAVE_METRICAS)
+        return orden_creada
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -45,6 +50,7 @@ def obtener_orden_por_folio(
     gestor: GestorOrdenes = Depends(get_gestor),
 ):
     orden = gestor.obtener_por_folio(folio)
+    
     if not orden:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -83,6 +89,8 @@ def pagar_orden(
                 detalle=f"Cobro ${pago_db.monto_cobrado} vía {pago_db.metodo} ({pago_db.referencia})",
                 db_engine=gestor.session.get_bind(),
             )
+            invalidar_cache(CLAVE_METRICAS)
+
         return pago_db
     except LookupError as e:
         raise HTTPException(
@@ -119,6 +127,7 @@ def actualizar_orden(
             detalle=f"Estado cambiado a {orden.estado}",
             db_engine=gestor.session.get_bind(),
         )
+        invalidar_cache(CLAVE_METRICAS)
         return orden
     except ValueError as e:
         raise HTTPException(
@@ -139,6 +148,7 @@ def eliminar_orden(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Folio '{folio}' no encontrado",
         )
+    invalidar_cache(CLAVE_METRICAS)
     return None
 
 
