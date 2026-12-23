@@ -13,6 +13,15 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+  redis:
+    image: redis:7-alpine
+    container_name: ecommerce_redis
+    healthcheck:
+      test: ["CMD", "redis-cli","ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     
   api:
 
@@ -26,6 +35,9 @@ services:
 
       db:
         condition: service_healthy
+      
+      redis:
+        condition: service_healthy  
   
   stripe:
     image: stripe/stripe-cli:latest
