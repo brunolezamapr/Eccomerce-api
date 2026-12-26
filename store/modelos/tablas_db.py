@@ -24,6 +24,7 @@ class OrdenCompraDB(SQLModel, table=True):
         back_populates="orden", cascade_delete=True
     )
     estado: str = SQLField(default="PENDIENTE",index=True)
+    codigo_cupon: str | None = SQLField(default=None)
 
 
 class ItemOrdenDB(SQLModel, table=True):
@@ -72,3 +73,14 @@ class AuditLogDB(SQLModel,table=True):
     entidad_id: str
     detalle: str
     creado_en: datetime = SQLField(default_factory=lambda: datetime.now(timezone.utc))
+
+class CuponDB(SQLModel,table=True):
+
+    id: int | None = SQLField(default=None,primary_key=True)
+    codigo: str = SQLField(unique=True,index=True) #index: crea un indice en la base de datos para esa columna
+    porcentaje: float 
+    monto_minimo_compra: int = SQLField(default=0)
+    usos_maximos: int  = SQLField(ge=100)
+    usos_actuales: int = SQLField(default=0)
+    fecha_expiracion: datetime = SQLField(default_factory=lambda: datetime.now(timezone.utc))
+    activo: bool = SQLField(default=True)

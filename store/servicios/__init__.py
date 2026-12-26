@@ -8,6 +8,8 @@ from store.modelos import (
     ProductoDB,
     UsuarioCreate,
     UsuarioDB,
+    CuponCreate,
+    CuponDB
 )
 from store.servicios.auditoria_service import (
     ServicioAuditoria,
@@ -17,7 +19,7 @@ from store.servicios.auth_service import ServicioAuth
 from store.servicios.catalogo_service import ServicioCatalogo
 from store.servicios.ordenes_service import ServicioOrdenes
 from store.servicios.pagos_service import ServicioPagos
-
+from store.servicios.cupones_service import  ServicioCupones
 
 class GestorOrdenes:
     """Fachada que coordina los servicios especializados del dominio e-commerce."""
@@ -29,6 +31,7 @@ class GestorOrdenes:
         self.ordenes = ServicioOrdenes(session)
         self.pagos = ServicioPagos(session)
         self.auditoria = ServicioAuditoria(session)
+        self.cupones = ServicioCupones(session)
 
     # --- Autenticación ---
     def registrar_usuario(self, datos: UsuarioCreate) -> UsuarioDB:
@@ -106,6 +109,11 @@ class GestorOrdenes:
     def confirmar_webhook_stripe(self,payload_bytes: bytes,signature_header:str) -> tuple[PagoDB | None,bool]:
         return self.pagos.confirmar_webhook_stripe(payload_bytes,signature_header)
 
+    def crear_cupon(self, datos: CuponCreate) -> CuponDB:
+        return self.cupones.crear_cupon(datos)
+
+    def listar_cupones(self) -> list[CuponDB]:
+        return self.cupones.listar_cupones()
 
 __all__ = [
     "GestorOrdenes",

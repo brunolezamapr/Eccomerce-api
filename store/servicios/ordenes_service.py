@@ -9,12 +9,13 @@ from store.modelos import (
     OrdenCompraDB,
 )
 from store.servicios.catalogo_service import ServicioCatalogo
-
+from store.servicios.cupones_service import ServicioCupones
 
 class ServicioOrdenes:
     def __init__(self, session: Session):
         self.session = session
         self.catalogo = ServicioCatalogo(session)
+        self.cupones = ServicioCupones(session)
 
     def _convertir_a_pydantic(self, orden_db: OrdenCompraDB) -> OrdenCompra:
         cliente = Cliente(
@@ -74,13 +75,25 @@ class ServicioOrdenes:
             for item in orden.items
         ]
 
+        subtotal_bruto = sum(item.subtotal for item in orden.items)
+        descuento_aplicado = orden.descuento_pct
+
+        if orden.codigo_cupon:
+            descuento_aplicado = self.cupones.validar_y_consumir_cupon(
+            orden.codigo_cupon, subtotal_bruto
+    )
+            
+        total_pagar = round(subtotal_bruto * (1 - descuento_aplicado / 100), 2)
+
+
         orden_db = OrdenCompraDB(
             folio=orden.folio,
             cliente_id=cliente_db.id,
-            descuento_pct=orden.descuento_pct,
+            descuento_pct=descuento_aplicado,
             fecha_creacion=orden.fecha_creacion,
-            total_pagar=orden.total_pagar,
+            total_pagar=total_pagar,
             items=items_db,
+            codigo_cupon=orden.codigo_cupon
         )
 
         self.session.add(orden_db)

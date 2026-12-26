@@ -13,7 +13,6 @@ def obtener_cache(clave: str) -> dict | None:
             return None
         return json.loads(key)
     except redis.RedisError as e:
-        print("ERROR REDIS:",e)
         return None
      
 
