@@ -24,14 +24,15 @@ from store.modelos.tablas_db import (
     PagoDB,
     ProductoDB,
     UsuarioDB,
+    CuponDB
     
 )
-
+from store.modelos.cupones import CuponCreate,CuponRead
 __all__ = [
     "Cliente", "ProductoCreate", "ProductoRead",
     "ItemOrden", "OrdenCompra", "OrdenEstadoPatch",
     "PagoTarjeta", "PagoTransferencia", "PagoEfectivo", "MetodoPago", "PagoRead",
     "UsuarioCreate", "UsuarioRead", "LoginRequest", "TokenResponse", "AuditLogRead",
     "ClienteDB", "OrdenCompraDB", "ItemOrdenDB", "ProductoDB", "PagoDB", "UsuarioDB", "AuditLogDB",
-    "ReembolsoRequest","StripeIntentRead"
+    "ReembolsoRequest","StripeIntentRead", "CuponCreate", "CuponDB","CuponRead"
 ]
