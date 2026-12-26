@@ -163,3 +163,46 @@ def orden_stripe_por_folio(folio:str,idempotency_key:str = Header(...,alias="Ide
         raise HTTPException(status.HTTP_404_NOT_FOUND,detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail=str(e))
+
+@router.post(
+    "/{folio}/reembolsar",
+    status_code=status.HTTP_201_CREATED,
+    response_model=PagoRead,
+)
+def reembolsar_orden(
+    folio: str,
+    body: ReembolsoRequest,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=8),
+    usuario: UsuarioDB = Depends(requerir_roles("ADMIN")),
+    gestor: GestorOrdenes = Depends(get_gestor),
+):
+    try:
+        reembolso_db, replayed = gestor.reembolsar_orden(
+            folio, body.motivo, idempotency_key
+        )
+        if replayed:
+            response.status_code = status.HTTP_200_OK
+            response.headers["X-Idempotency-Replayed"] = "true"
+        else:
+            background_tasks.add_task(
+                registrar_evento_auditoria_bg,
+                usuario_email=usuario.email,
+                accion="REEMBOLSO_REGISTRADO",
+                entidad="OrdenCompra",
+                entidad_id=reembolso_db.folio_orden,
+                detalle=f"Reembolso ${abs(reembolso_db.monto_cobrado)} - Motivo: {body.motivo}",
+                db_engine=gestor.session.get_bind(),
+            )
+        return reembolso_db
+    except LookupError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(e),
+        )
