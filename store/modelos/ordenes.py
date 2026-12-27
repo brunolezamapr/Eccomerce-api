@@ -39,7 +39,9 @@ class OrdenCompra(BaseModel):
     fecha_creacion: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     estado: str = "PENDIENTE"
     codigo_cupon: str | None = None
-
+    tipo_envio: Literal["estandar","express","tienda"] = "estandar"
+    desglose_tarifas: list[str] = Field(default_factory=list)
+    
     @model_validator(mode="after")
     def validar_descuento_minimo(self) -> "OrdenCompra":
         subtotal_bruto = sum(item.subtotal for item in self.items)

@@ -32,7 +32,7 @@ def test_auditoria_metricas_seguridad_jwt_y_calculo(client: TestClient):
     assert res_con_token.status_code == 200
     metricas = res_con_token.json()
     assert metricas["total_ordenes_validas"] == 2
-    assert metricas["ingresos_totales"] == 1500.0
+    assert metricas["ingresos_totales"] == 1844.4
 
 
 def test_auditoria_background_registra_usuario_en_pagos_y_estados(client: TestClient):

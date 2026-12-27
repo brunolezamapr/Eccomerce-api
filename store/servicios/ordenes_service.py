@@ -11,6 +11,22 @@ from store.modelos import (
 from store.servicios.catalogo_service import ServicioCatalogo
 from store.servicios.cupones_service import ServicioCupones
 
+from store.dominio.tarifas import (
+    CotizacionBase,
+    CuponDecorador,
+    EnvioEstandar,
+    EnvioExpress,
+    EnvioGratisDecorador,
+    ImpuestoDecorador,
+    RecogerEnTienda,
+)
+
+ESTRATEGIAS_ENVIO = {
+    "estandar": EnvioEstandar,
+    "express": EnvioExpress,
+    "tienda": RecogerEnTienda,
+}
+
 class ServicioOrdenes:
     def __init__(self, session: Session):
         self.session = session
@@ -65,6 +81,36 @@ class ServicioOrdenes:
         # Delega validación y descuento de inventario al ServicioCatalogo
         self.catalogo.descontar_stock(orden.items)
 
+        # 1. Insumos base desde los items validados
+        subtotal_bruto = sum(item.subtotal for item in orden.items)
+        cantidad_items = sum(item.cantidad for item in orden.items)
+
+        # 2. Validar y consumir cupón ANTES de cotizar
+        descuento_aplicado = orden.descuento_pct
+        if orden.codigo_cupon:
+            descuento_aplicado = self.cupones.validar_y_consumir_cupon(
+                orden.codigo_cupon, subtotal_bruto
+            )
+
+        # 3. Elegir estrategia y encadenar decoradores del motor de tarifas
+        estrategia_cls = ESTRATEGIAS_ENVIO.get(orden.tipo_envio, EnvioEstandar)
+        estrategia = estrategia_cls()
+
+        cotizacion = CotizacionBase(subtotal_bruto, cantidad_items, estrategia)
+        cotizacion = EnvioGratisDecorador(
+            cotizacion,
+            subtotal_bruto=subtotal_bruto,
+            costo_envio=cotizacion.costo_envio,
+            umbral_minimo=1000.0,
+        )
+        if descuento_aplicado > 0:
+            cotizacion = CuponDecorador(cotizacion, porcentaje=descuento_aplicado)
+
+        cotizacion = ImpuestoDecorador(cotizacion, tasa_iva=0.16)
+
+        total_calculado = cotizacion.calcular_total()
+        desglose = cotizacion.obtener_desglose()
+
         items_db = [
             ItemOrdenDB(
                 sku=item.sku,
@@ -75,25 +121,15 @@ class ServicioOrdenes:
             for item in orden.items
         ]
 
-        subtotal_bruto = sum(item.subtotal for item in orden.items)
-        descuento_aplicado = orden.descuento_pct
-
-        if orden.codigo_cupon:
-            descuento_aplicado = self.cupones.validar_y_consumir_cupon(
-            orden.codigo_cupon, subtotal_bruto
-    )
-            
-        total_pagar = round(subtotal_bruto * (1 - descuento_aplicado / 100), 2)
-
-
+        # 4. Guardar en BD usando total_calculado y descuento_aplicado
         orden_db = OrdenCompraDB(
             folio=orden.folio,
             cliente_id=cliente_db.id,
             descuento_pct=descuento_aplicado,
             fecha_creacion=orden.fecha_creacion,
-            total_pagar=total_pagar,
+            total_pagar=total_calculado,
             items=items_db,
-            codigo_cupon=orden.codigo_cupon
+            codigo_cupon=orden.codigo_cupon,
         )
 
         self.session.add(orden_db)

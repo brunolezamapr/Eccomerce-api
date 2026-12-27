@@ -186,7 +186,7 @@ def test_reembolso_repone_stock_y_bloquea_operador(client: TestClient):
         json={"motivo": "Producto defectuoso"},
     )
     assert res_ok.status_code == 201
-    assert res_ok.json()["monto_cobrado"] == -1000.0
+    assert res_ok.json()["monto_cobrado"] == -1160.0
     assert client.get("/ordenes/ORD-REF-01").json()["estado"] == "REEMBOLSADA"
     assert client.get("/productos").json()[0]["stock_disponible"] == 5
 

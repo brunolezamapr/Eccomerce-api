@@ -56,12 +56,12 @@ def test_crear_stripe_intent_exitoso(client: TestClient):
     assert data["payment_intent_id"] == "pi_test_123456"
     assert data["client_secret"] == "pi_test_123456_secret_abc"
     assert data["folio_orden"] == "ORD-STR-01"
-    assert data["monto_mxn"] == total_pagar
+    assert data["monto_mxn"] == 2088.0
     assert data["moneda"] == "mxn"
 
     mock_create.assert_called_once()
     kwargs = mock_create.call_args.kwargs
-    assert kwargs["amount"] == int(round(total_pagar * 100))
+    assert kwargs["amount"] == 208800
     assert kwargs["currency"] == "mxn"
     assert kwargs["metadata"] == {"folio": "ORD-STR-01"}
     assert kwargs["idempotency_key"] == "idem-stripe-001"
