@@ -25,7 +25,8 @@ class OrdenCompraDB(SQLModel, table=True):
     )
     estado: str = SQLField(default="PENDIENTE",index=True)
     codigo_cupon: str | None = SQLField(default=None)
-
+    tipo_envio: str = SQLField(default="estandar")
+    desglose_tarifas_json: str = SQLField(default="[]")
 
 class ItemOrdenDB(SQLModel, table=True):
     id: int | None = SQLField(default=None, primary_key=True)
