@@ -20,6 +20,7 @@ from store.dominio.tarifas import (
     ImpuestoDecorador,
     RecogerEnTienda,
 )
+import json
 
 ESTRATEGIAS_ENVIO = {
     "estandar": EnvioEstandar,
@@ -54,6 +55,9 @@ class ServicioOrdenes:
             descuento_pct=orden_db.descuento_pct or 0.0,
             fecha_creacion=orden_db.fecha_creacion,
             estado=orden_db.estado,
+            tipo_envio=orden_db.tipo_envio,
+            desglose_tarifas=json.loads(orden_db.desglose_tarifas_json or "[]"),
+            total_pagar_calculado=orden_db.total_pagar
         )
 
     def agregar_orden(self, orden: OrdenCompra) -> OrdenCompra:
@@ -130,6 +134,8 @@ class ServicioOrdenes:
             total_pagar=total_calculado,
             items=items_db,
             codigo_cupon=orden.codigo_cupon,
+            tipo_envio=orden.tipo_envio,
+            desglose_tarifas_json=json.dumps(desglose,ensure_ascii=False)
         )
 
         self.session.add(orden_db)
