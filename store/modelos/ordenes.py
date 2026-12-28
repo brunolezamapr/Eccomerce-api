@@ -41,6 +41,7 @@ class OrdenCompra(BaseModel):
     codigo_cupon: str | None = None
     tipo_envio: Literal["estandar","express","tienda"] = "estandar"
     desglose_tarifas: list[str] = Field(default_factory=list)
+    total_pagar_calculado: float | None = None
     
     @model_validator(mode="after")
     def validar_descuento_minimo(self) -> "OrdenCompra":
