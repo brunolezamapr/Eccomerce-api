@@ -1,6 +1,6 @@
 from sqlmodel import Session, select
 from store.modelos import ItemOrden, ItemOrdenDB, ProductoCreate, ProductoDB
-
+from sqlalchemy import update
 
 class ServicioCatalogo:
     def __init__(self, session: Session):
@@ -40,9 +40,12 @@ class ServicioCatalogo:
                 raise ValueError(
                     f"Stock insuficiente para '{item.sku}' (disponible: {producto_db.stock_disponible})."
                 )
-
-            producto_db.stock_disponible -= item.cantidad
-            self.session.add(producto_db)
+            
+            version_actual = producto_db.version
+            stmt = update(ProductoDB).where(ProductoDB.id == producto_db.id).where(ProductoDB.version == version_actual).where(ProductoDB.stock_disponible >= item.cantidad).values(stock_disponible=ProductoDB.stock_disponible - item.cantidad,version=version_actual + 1)
+            resultado = self.session.exec(stmt)
+            if resultado.rowcount == 0:
+                raise ValueError("Otra petición modifico el mismo producto")
 
     def reponer_stock(self, items: list[ItemOrdenDB]) -> None:
         """Devuelve al inventario las cantidades de los ítems de una orden cancelada."""
@@ -51,5 +54,8 @@ class ServicioCatalogo:
                 select(ProductoDB).where(ProductoDB.sku == item.sku)
             ).first()
             if producto_db:
-                producto_db.stock_disponible += item.cantidad
-                self.session.add(producto_db)
+                version_actual = producto_db.version
+                stmt = update(ProductoDB).where(ProductoDB.id == producto_db.id).where(ProductoDB.version == version_actual).values(stock_disponible=ProductoDB.stock_disponible + item.cantidad,version=version_actual + 1)
+                resultado = self.session.exec(stmt)
+                if resultado.rowcount == 0:
+                    raise ValueError("Otra petición modifico el mismo producto")
