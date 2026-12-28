@@ -30,3 +30,4 @@ class ProductoCreate(BaseModel):
 class ProductoRead(ProductoCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    version: int
