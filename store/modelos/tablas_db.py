@@ -45,6 +45,7 @@ class ProductoDB(SQLModel,table=True):
     nombre: str  
     precio_unitario: float
     stock_disponible: int 
+    version: int = SQLField(default=1)
 
 
 class PagoDB(SQLModel,table=True):
