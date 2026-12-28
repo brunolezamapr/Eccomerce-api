@@ -1,137 +1,150 @@
-# 🛒 API E-Commerce — Órdenes, Pagos y Webhooks con Stripe
+# 🛒 E-Commerce Orders API (FastAPI + PostgreSQL + Docker)
 
-API RESTful modular construida con **FastAPI**, **Pydantic v2**, **SQLModel**, **PostgreSQL** y **Stripe**, diseñada para la gestión de órdenes de compra, control de inventario, autenticación JWT/RBAC y procesamiento de pagos idempotentes con webhooks.
+API RESTful modular de nivel producción para la gestión de catálogo, órdenes de compra, pagos polimórficos idempotentes, reembolsos, motor de tarifas/impuestos y auditoría asíncrona.
+
+Diseñada aplicando principios de **arquitectura limpia**, **Programación Orientada a Objetos (POO) avanzada**, **control de concurrencia en base de datos** y **desarrollo guiado por pruebas (TDD)**.
+
+---
+
+## ✨ Características Principales
+
+* **Arquitectura Modular por Capas:** Separación estricta de responsabilidades entre dominio puro (`store/dominio/`), modelos/contratos (`store/modelos/`), servicios transaccionales (`store/servicios/`), rutas HTTP (`store/routers/`) y utilidades transversales (`config.py`, `middleware.py`, `seguridad.py`).
+* **Motor de Tarifas, Envío e Impuestos (`Strategy` + `Decorator`):**
+  * Estrategias intercambiables de envío (`estandar`, `express`, `tienda`).
+  * Decoradores encadenables para reglas de negocio apilables: Subtotal → Envío gratis por monto mínimo → Cupón de descuento → IVA (16%).
+  * Persistencia del `tipo_envio` y del desglose línea por línea (`desglose_tarifas_json`) sincronizado con el `total_pagar` real.
+* **Control de Concurrencia (Bloqueo Optimista):**
+  * Columna `version` en `ProductoDB` con `UPDATE` atómico condicional (`WHERE id = ... AND version = ... AND stock_disponible >= cantidad`).
+  * Previene condiciones de carrera (*race conditions*) y sobreventa de inventario devolviendo un conflicto controlado cuando dos peticiones compiten por la misma unidad.
+* **Pagos Polimórficos e Idempotencia:**
+  * Esquemas discriminados (`tarjeta`, `transferencia`, `efectivo`) validados con Pydantic v2.
+  * Soporte de cabecera `Idempotency-Key` para cobros y reembolsos seguros ante reintentos de red.
+* **Seguridad JWT + Control de Acceso por Roles (RBAC):**
+  * Registro y login con contraseñas cifradas, tokens JWT y permisos diferenciados (`ADMIN` vs `OPERADOR`).
+* **Auditoría en Segundo Plano:** Registro de eventos críticos mediante `BackgroundTasks` sin bloquear la respuesta HTTP.
+* **Persistencia Relacional y Migraciones:** SQLModel + PostgreSQL (con soporte SQLite para pruebas aisladas) y migraciones versionadas con **Alembic**.
+
+---
 
 ## 🛠️ Stack Tecnológico
 
-* **Python 3.13+**
-* **FastAPI** (`APIRouter`, `Depends`, `BackgroundTasks`, `lifespan`, Middleware HTTP)
-* **Pydantic v2** (`frozen=True`, `@field_validator`, `@model_validator`, `@computed_field`, uniones discriminadas)
-* **SQLModel & PostgreSQL 17** (migraciones gestionadas con **Alembic**)
-* **Stripe API (`stripe-python`) & Stripe CLI** (`PaymentIntent`, verificación de firma HMAC `Stripe-Signature`, idempotencia)
-* **Docker & Docker Compose** (orquestación de `db`, `api` y `stripe`)
-* **Pytest & TestClient** (`unittest.mock` para pruebas sin conexión a internet)
+* **Lenguaje:** Python 3.13+
+* **Framework Web:** FastAPI (APIRouter, Dependency Injection, Lifespan, Middleware HTTP, BackgroundTasks)
+* **Validación y ORM:** Pydantic v2 + SQLModel / SQLAlchemy 2.x
+* **Base de Datos y Migraciones:** PostgreSQL (Driver `psycopg[binary]`) + Alembic
+* **Infraestructura:** Docker & Docker Compose
+* **Testing:** `pytest` + `TestClient` (**27/27 tests en verde**)
+
+---
 
 ## 📂 Estructura del Proyecto
 
 ```text
 ecommerce_project/
-├── alembic/                 # Migraciones de base de datos
+├── alembic/                    # Migraciones de esquema de base de datos
+│   └── versions/
 ├── store/
 │   ├── __init__.py
-│   ├── api.py               # Ensamblador principal (FastAPI, middleware, routers)
-│   ├── config.py            # Configuración centralizada y variables de entorno
-│   ├── database.py          # Motor SQLModel y sesiones de PostgreSQL/SQLite
-│   ├── dependencies.py      # Dependencia compartida get_gestor()
-│   ├── estados.py           # Máquina de estados (GestorEstadoOrden)
-│   ├── middleware.py        # Medición de latencia (X-Process-Time-Ms)
-│   ├── seguridad.py         # JWT y control de acceso por roles (RBAC)
-│   ├── modelos/             # Esquemas Pydantic v2 y tablas SQLModel por dominio
-│   │   ├── __init__.py
-│   │   ├── catalogo.py
-│   │   ├── ordenes.py
-│   │   ├── pagos.py
-│   │   ├── seguridad.py
-│   │   └── tablas_db.py
-│   ├── routers/             # Endpoints divididos con APIRouter
-│   │   ├── __init__.py
-│   │   ├── auditoria.py
-│   │   ├── auth.py
-│   │   ├── health.py
-│   │   ├── ordenes.py
-│   │   ├── productos.py
-│   │   └── webhooks.py
-│   └── servicios/           # Lógica de negocio por dominio
-│       ├── __init__.py
-│       ├── auditoria_service.py
-│       ├── auth_service.py
-│       ├── catalogo_service.py
-│       ├── ordenes_service.py
-│       └── pagos_service.py
-├── tests/
+│   ├── api.py                  # Ensamblaje de FastAPI, lifespan, middlewares y routers
+│   ├── config.py               # Configuración centralizada y variables de entorno
+│   ├── database.py             # Motor SQL, sesiones e inyección get_session
+│   ├── dependencies.py         # Dependencias compartidas para routers
+│   ├── middleware.py           # Medición de latencia HTTP (X-Process-Time-Ms)
+│   ├── seguridad.py            # Hashing, tokens JWT y RBAC (requerir_roles)
+│   ├── dominio/                # Lógica de negocio pura (sin dependencias HTTP/SQL)
+│   │   ├── estados.py          # Máquina de estados de la orden
+│   │   └── tarifas.py          # Motor Strategy + Decorator de envíos e impuestos
+│   ├── modelos/                # Contratos Pydantic y tablas SQLModel
+│   │   ├── __init__.py         # Fachada de re-exportación
+│   │   ├── tablas_db.py        # Tablas SQLModel (OrdenCompraDB, ProductoDB, etc.)
+│   │   ├── catalogo.py         # Esquemas de Cliente y Producto (incluye version)
+│   │   ├── ordenes.py          # Esquemas de OrdenCompra, ítems y estados
+│   │   ├── pagos.py            # Uniones discriminadas de pago y reembolso
+│   │   └── seguridad.py        # Esquemas de autenticación y auditoría
+│   ├── servicios/              # Capa de casos de uso y transacciones
+│   │   ├── auth_service.py
+│   │   ├── catalogo_service.py # Descuento y reposición de stock con bloqueo optimista
+│   │   ├── ordenes_service.py  # Orquestación de órdenes, tarifas y desglose JSON
+│   │   ├── pagos_service.py
+│   │   └── auditoria_service.py
+│   └── routers/                # Endpoints REST separados por dominio (APIRouter)
+│       ├── auth.py
+│       ├── productos.py
+│       ├── ordenes.py
+│       └── auditoria.py
+├── tests/                      # Suite automatizada con pytest (SQLite en memoria)
 │   ├── conftest.py
-│   ├── helpers.py
-│   ├── test_api.py
-│   └── test_pagos_stripe.py # Tests unitarios/integración de Stripe con mocks
-├── .env.example
+│   ├── test_auth_rbac.py
+│   ├── test_catalogo_stock.py  # Incluye pruebas de bloqueo optimista
+│   ├── test_ordenes.py
+│   ├── test_pagos_stripe.py
+│   ├── test_tarifas.py
+│   └── test_auditoria.py
 ├── alembic.ini
-├── docker-compose.yml
 ├── Dockerfile
+├── docker-compose.yaml
+├── .env.example
 ├── requirements.txt
 └── README.md
-
-## 🔐 Variables de Entorno (`.env`)
-
-Crea un archivo `.env` en la raíz del proyecto tomando como base `.env.example`:
-
-```env
-DATABASE_URL=postgresql+psycopg://usuario:password@db:5432/ecommerce
-POSTGRES_USER=usuario
-POSTGRES_PASSWORD=password
-POSTGRES_DB=ecommerce
-SECRET_KEY=tu_clave_secreta_jwt
-STRIPE_SECRET_KEY=sk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...
 ```
 
-> **Nota:** Nunca subas tu archivo `.env` real a GitHub.
+---
 
-## 🐳 Ejecución con Docker Compose
+## 🌐 Endpoints Principales
 
-1. Levanta los servicios (`db`, `api` y `stripe`):
+| Método | Endpoint | Rol Requerido | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/health` | Público | Verifica estado de la API y conexión a la BD. |
+| `POST` | `/auth/registro` | Público | Registra un usuario (`ADMIN` u `OPERADOR`). |
+| `POST` | `/auth/login` | Público | Autentica credenciales y devuelve token JWT. |
+| `POST` | `/productos` | `ADMIN` | Registra un nuevo producto en el catálogo. |
+| `GET` | `/productos` | Público | Lista el catálogo y su `version` actual. |
+| `POST` | `/ordenes` | Público | Crea una orden, calcula tarifas/IVA y descuenta stock. |
+| `GET` | `/ordenes` | Público | Lista órdenes con filtros (`id_cliente`, `monto_minimo`) y paginación. |
+| `GET` | `/ordenes/{folio}` | Público | Consulta orden con `tipo_envio`, `desglose_tarifas` y `total_pagar`. |
+| `PATCH` | `/ordenes/{folio}/estado` | `ADMIN` / `OPERADOR` | Avanza la máquina de estados y audita en segundo plano. |
+| `POST` | `/ordenes/{folio}/pagar` | `ADMIN` / `OPERADOR` | Cobra con `Idempotency-Key` y método polimórfico. |
+| `POST` | `/ordenes/{folio}/reembolsar` | `ADMIN` | Ejecuta reembolso idempotente y repone inventario. |
+| `DELETE` | `/ordenes/{folio}` | `ADMIN` | Elimina una orden (`204 No Content`). |
+| `GET` | `/auditoria/metricas` | `ADMIN` | Total de órdenes válidas e ingresos acumulados. |
+| `GET` | `/auditoria/logs` | `ADMIN` | Bitácora histórica de acciones críticas. |
+
+---
+
+## 🚀 Cómo Ejecutar el Proyecto
+
+### Opción 1: Con Docker Compose (Recomendado — FastAPI + PostgreSQL)
+
+1. Copia la plantilla de variables de entorno:
+   ```bash
+   cp .env.example .env
+   ```
+2. Construye y levanta los servicios:
    ```bash
    docker compose up --build
    ```
-2. Consulta el *webhook signing secret* (`whsec_...`) que imprime el contenedor de Stripe:
-   ```bash
-   docker compose logs -f stripe
-   ```
-   Si el valor `whsec_...` cambió, actualízalo en tu `.env` y reinicia solo la API:
-   ```bash
-   docker compose up -d api
-   ```
-3. Documentación interactiva (Swagger UI): `http://localhost:8000/docs`
+   *(El contenedor ejecuta automáticamente `alembic upgrade head` antes de iniciar FastAPI).*
+3. Abre la documentación interactiva en Swagger UI:
+   * **`http://127.0.0.1:8000/docs`**
 
-### Probar Webhooks de Stripe en Local
-
-En otra terminal, dispara un evento simulado con Stripe CLI:
+### Opción 2: En Local (Entorno Virtual)
 
 ```bash
-stripe trigger payment_intent.succeeded
+python -m venv venv
+source venv/bin/activate  # En Windows: venv\Scripts\activate
+pip install -r requirements.txt
+alembic upgrade head
+fastapi dev store/api.py
 ```
 
-En los logs del contenedor `stripe` deberías ver:
+---
 
-```text
-<-- [200] POST http://api:8000/webhooks/stripe
-```
+## 🧪 Ejecutar Pruebas Automatizadas
 
-## 🔌 Principales Endpoints
-
-| Método | Ruta | Descripción |
-| :--- | :--- | :--- |
-| `POST` | `/auth/registro` | Registra un nuevo usuario |
-| `POST` | `/auth/login` | Inicia sesión y devuelve un token JWT |
-| `POST` / `GET` | `/productos` | Crea y lista productos del catálogo |
-| `POST` / `GET` | `/ordenes` | Crea órdenes (con validaciones Pydantic) y lista con paginación |
-| `GET` / `DELETE` | `/ordenes/{folio}` | Consulta o elimina una orden por folio |
-| `PATCH` | `/ordenes/{folio}/estado` | Actualiza estado respetando la máquina de estados |
-| `POST` | `/ordenes/{folio}/pagar` | Procesa pago local polimórfico con `Idempotency-Key` |
-| `POST` | `/ordenes/{folio}/stripe-intent` | Crea un `PaymentIntent` en Stripe (requiere rol `ADMIN` u `OPERADOR` y header `Idempotency-Key`) |
-| `POST` | `/webhooks/stripe` | Recibe eventos de Stripe, verifica `Stripe-Signature`, confirma el pago de forma idempotente y audita en segundo plano |
-| `GET` | `/auditoria/metricas` | Métricas agregadas de órdenes e ingresos |
-| `GET` | `/auditoria/logs` | Bitácora de eventos de auditoría |
-
-## 🧪 Pruebas Automatizadas
-
-Ejecuta toda la suite de pruebas (incluyendo las pruebas de Stripe con `unittest.mock` sin necesidad de conexión a internet):
+La suite utiliza **SQLite en memoria (`StaticPool`)** para aislar completamente las pruebas de la base de datos real:
 
 ```bash
 pytest -v
 ```
 
-Para correr únicamente los tests de Stripe:
-
-```bash
-pytest tests/test_pagos_stripe.py -v
-```
+Estado actual: **27/27 tests pasando en verde** (autenticación JWT/RBAC, motor de tarifas `Strategy` + `Decorator`, persistencia del desglose JSON, pagos idempotentes, bloqueo optimista en inventario y auditoría).
