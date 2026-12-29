@@ -13,7 +13,7 @@ jobs:
     
         steps:
             - name: Descargar repositorio
-              uses: action/checkout@v4
+              uses: actions/checkout@v4
             
             - name: Configurar Python 3.13
               uses: actions/setup-python@v5
