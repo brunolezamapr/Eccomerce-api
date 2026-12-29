@@ -148,3 +148,6 @@ pytest -v
 ```
 
 Estado actual: **27/27 tests pasando en verde** (autenticación JWT/RBAC, motor de tarifas `Strategy` + `Decorator`, persistencia del desglose JSON, pagos idempotentes, bloqueo optimista en inventario y auditoría).
+
+![CI Pipeline](https://github.com/brunolezamapr/Eccomerce-api/actions/workflows/ci.yml/badge.svg)
+🚀 **Demo en vivo (Swagger UI):** [https://eccomerce-api-ulwu.onrender.com/docs](https://eccomerce-api-ulwu.onrender.com/docs)
