@@ -38,6 +38,6 @@ jobs:
               uses: actions/checkout@v4
 
             - name: Construir imagen docker
-              run: docker build -t ecommerce-api:ci
+              run: docker build -t ecommerce-api:ci .
                     
     
