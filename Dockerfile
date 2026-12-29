@@ -17,4 +17,4 @@ USER appuser
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "alembic upgrade head && fastapi run store/api.py --port 8000 --host 0.0.0.0"]
+CMD ["sh", "-c", "alembic upgrade head && fastapi run store/api.py --port ${PORT:-8000} --host 0.0.0.0"]
