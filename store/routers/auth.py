@@ -1,8 +1,9 @@
-from fastapi import APIRouter,Depends,HTTPException,status,FastAPI
+from fastapi import APIRouter,Depends,HTTPException,status,FastAPI,Request
 from store.modelos import UsuarioCreate,UsuarioRead,LoginRequest,TokenResponse
 from store.servicios import GestorOrdenes
 from store.dependencies import get_gestor
 from store.seguridad import crear_access_token
+from store.rate_limit import limiter
 
 app = FastAPI()
 router = APIRouter(prefix="/auth",tags=["Autenticacion"])
@@ -15,7 +16,8 @@ def registrar_usuario(datos:UsuarioCreate,gestor:GestorOrdenes = Depends(get_ges
         raise HTTPException(409,str(e))
 
 @router.post("/login", response_model=TokenResponse)
-def login(credenciales: LoginRequest, gestor: GestorOrdenes = Depends(get_gestor)):
+@limiter.limit("5/minute")
+def login(credenciales: LoginRequest,request:Request, gestor: GestorOrdenes = Depends(get_gestor)):
     usuario = gestor.autenticar_usuario(credenciales.email, credenciales.password)
     if not usuario:
         raise HTTPException(
