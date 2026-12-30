@@ -9,7 +9,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from store.api import app
 from store.database import get_session
-
+from store.rate_limit import limiter
 
 @pytest.fixture(name="session")
 def session_fixture():
@@ -34,3 +34,10 @@ def client_fixture(session: Session):
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+@pytest.fixture(autouse=True)
+def desactivar_rate_limit_en_tests():
+    """Evita que slowapi bloquee los logins repetidos de TestClient durante pytest."""
+    limiter.enabled = False
+    yield
+    limiter.enabled = True
