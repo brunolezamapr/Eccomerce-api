@@ -5,7 +5,7 @@ from store.dependencies import get_gestor
 from store.seguridad import requerir_roles
 import stripe
 from store.cache import invalidar_cache
-
+from store.websockets import manager
 
 router = APIRouter(prefix="/ordenes", tags=["Órdenes y Pagos"])
 CLAVE_METRICAS = "auditoria:metricas"
@@ -63,7 +63,7 @@ def obtener_orden_por_folio(
     status_code=status.HTTP_201_CREATED,
     response_model=PagoRead,
 )
-def pagar_orden(
+async def pagar_orden(
     folio: str,
     datos_pago: MetodoPago,
     response: Response,
@@ -89,6 +89,10 @@ def pagar_orden(
                 detalle=f"Cobro ${pago_db.monto_cobrado} vía {pago_db.metodo} ({pago_db.referencia})",
                 db_engine=gestor.session.get_bind(),
             )
+            await manager.broadcast({"evento":"ORDEN_PAGADA",
+                                    "folio":folio,
+                                    "nuevo_estado":"PAGADA",
+                                    "usuario":usuario.email})
             invalidar_cache(CLAVE_METRICAS)
 
         return pago_db
@@ -104,7 +108,7 @@ def pagar_orden(
         )
     
 @router.patch("/{folio}/estado", response_model=OrdenCompra)
-def actualizar_orden(
+async def actualizar_orden(
     folio: str,
     body: OrdenEstadoPatch,
     background_tasks: BackgroundTasks,
@@ -128,6 +132,7 @@ def actualizar_orden(
             db_engine=gestor.session.get_bind(),
         )
         invalidar_cache(CLAVE_METRICAS)
+        await manager.broadcast({"evento":"ESTADO_ACTUALIZADO","folio":folio,"nuevo_estado":body.nuevo_estado,"usuario":usuario.email})
         return orden
     except ValueError as e:
         raise HTTPException(
