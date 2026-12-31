@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, status, HTTPException, Depends, Query,Header,Response,BackgroundTasks,APIRouter
 from sqlmodel import Session
 
-from store.routers import auth,productos,auditoria,ordenes,health,webhooks,cupones
+from store.routers import auth,productos,auditoria,ordenes,health,webhooks,cupones,websockets
 from store.middleware import middleware_observabilidad
 from store.database import crear_tablas
 from slowapi import _rate_limit_exceeded_handler
@@ -41,7 +41,7 @@ app.include_router(auditoria.router)
 app.include_router(health.router)
 app.include_router(webhooks.router)
 app.include_router(cupones.router)
-
+app.include_router(websockets.router)
 
 
 
