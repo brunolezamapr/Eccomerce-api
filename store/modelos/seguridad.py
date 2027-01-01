@@ -32,7 +32,11 @@ class LoginRequest(BaseModel):
 class TokenResponse(BaseModel):
     access_token : str
     token_type: str = "bearer"
+    refresh_token: str
     rol: str
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str
 
 class AuditLogRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
