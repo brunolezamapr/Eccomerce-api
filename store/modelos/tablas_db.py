@@ -86,3 +86,12 @@ class CuponDB(SQLModel,table=True):
     usos_actuales: int = SQLField(default=0)
     fecha_expiracion: datetime = SQLField(default_factory=lambda: datetime.now(timezone.utc))
     activo: bool = SQLField(default=True)
+
+class RefreshTokenDB(SQLModel,table=True):
+
+    id: int | None = SQLField(default=None,primary_key=True)
+    jti: str = SQLField(unique=True,index=True)
+    usuario_id: str = SQLField(foreign_key="usuariodb.id")
+    token_hash: str
+    revocado: bool = SQLField(default=False)
+    expira_en: datetime = SQLField(default_factory=lambda: datetime.now(timezone.utc))
